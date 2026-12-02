@@ -401,7 +401,7 @@ export async function sweep(ctx: Ctx, spec: Json): Promise<SweepResult[]> {
     if (content["application/json"]) {
       let body = fill(example(content["application/json"].schema));
       if (path.endsWith("/search")) body = [{ field: "id", value: "1", criteria: ">=" }];
-      if (key === "POST /3.0/accounting/manual_entries" || key === "PUT /3.0/accounting/manual_entries/{}") body = { ...body, type: "manual_single_entry" };
+      if (key === "POST /3.0/accounting/manual_entries" || key === "PUT /3.0/accounting/manual_entries/{}") body = { ...body, type: "manual_single_entry", date: "2026-10-15", reference_nr: key.startsWith("POST") ? "SWEEP-MAN-1" : "SWEEP-MAN-2" };
       if (key === "PUT /4.0/purchase/outgoing-payments") body = { ...body, payment_id: outgoing };
       if (key === "POST /4.0/purchase/outgoing-payments") body = { ...body, bill_id: bookedBill, amount: 1 };
       if (key === "POST /4.0/banking/payments") body = { ...body, account_id: uuidFor(4, Number(ids.bank_account_id)), purchase_reference: undefined };

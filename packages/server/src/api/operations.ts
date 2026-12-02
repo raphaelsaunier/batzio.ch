@@ -7,7 +7,7 @@ import { exportPain001, importStatements, parseCamt, parseCsv } from "../banking
 import { assertCan, type Ctx } from "../ctx";
 import { getDashboard, openItems } from "../dashboard";
 import { AppError } from "../errors";
-import { ledgerSheet, reportSheet, trialBalanceSheet, vatSheets } from "../exports";
+import { exportAuditArchive, exportVatXml, ledgerSheet, reportSheet, trialBalanceSheet, vatSheets } from "../exports";
 import { fileResponse, storeFile } from "../files";
 import { runPayroll } from "../payroll";
 import { pdfResponse } from "../pdf/base";
@@ -108,7 +108,13 @@ export const operations: Operation[] = [
     mcp: { name: "get_balance_sheet", description: "Balance sheet (assets, liabilities, equity) as of a date." },
     run: async (ctx, { query }) => {
       const r = await balanceSheet(ctx, String(query.date ?? today()));
-      return withFormat(query.format, r, () => [reportSheet(r, ctx.tenant.name)], () => renderReportPdf(ctx, r), "balance-sheet");
+      return withFormat(
+        query.format,
+        r,
+        async () => [reportSheet(r, ctx.tenant.name, (await getSettings(ctx, "accounting")).base_currency)],
+        () => renderReportPdf(ctx, r),
+        "balance-sheet",
+      );
     },
   },
   {
@@ -124,7 +130,13 @@ export const operations: Operation[] = [
     mcp: { name: "get_income_statement", description: "Income statement (profit and loss) with gross profit, EBITDA, EBIT and net result for a period." },
     run: async (ctx, { query }) => {
       const r = await incomeStatement(ctx, String(query.from ?? yearStart()), String(query.to ?? yearEnd()));
-      return withFormat(query.format, r, () => [reportSheet(r, ctx.tenant.name)], () => renderReportPdf(ctx, r), "income-statement");
+      return withFormat(
+        query.format,
+        r,
+        async () => [reportSheet(r, ctx.tenant.name, (await getSettings(ctx, "accounting")).base_currency)],
+        () => renderReportPdf(ctx, r),
+        "income-statement",
+      );
     },
   },
   {
@@ -181,7 +193,55 @@ export const operations: Operation[] = [
     mcp: { name: "get_vat_report", description: "Swiss VAT return figures (effective method) by ESTV form digit and VAT code for a period." },
     run: async (ctx, { query }) => {
       const r = await vatReport(ctx, String(query.from ?? yearStart()), String(query.to ?? yearEnd()));
-      return withFormat(query.format, r, () => vatSheets(r, ctx.tenant.name), () => renderVatPdf(ctx, r), "vat-return");
+      return withFormat(
+        query.format,
+        r,
+        async () => vatSheets(r, ctx.tenant.name, (await getSettings(ctx, "accounting")).base_currency),
+        () => renderVatPdf(ctx, r),
+        "vat-return",
+      );
+    },
+  },
+  {
+    id: "getVatXml",
+    method: "GET",
+    path: "/reports/vat/xml",
+    tag: "Reports",
+    summary: "ESTV VAT return XML (eCH-0217) for a period",
+    area: "accounting",
+    level: "read",
+    query: z.object({ from: date("Start (default 1 Jan)").optional(), to: date("End (default 31 Dec)").optional() }),
+    binaryResponse: { contentType: "application/xml", description: "ESTV eCH-0217 VAT return XML" },
+    mcp: { name: "get_vat_xml", description: "Generates an ESTV-structured XML VAT return (eCH-0217) for a period." },
+    rawUnits: true,
+    run: async (ctx, { query, request }) => {
+      const r = await exportVatXml(ctx, String(query.from ?? yearStart()), String(query.to ?? yearEnd()));
+      if (request.headers.get("x-mcp")) return r;
+      return new Response(r.xml, {
+        headers: {
+          "Content-Type": "application/xml; charset=utf-8",
+          "Content-Disposition": `attachment; filename="${r.filename}"`,
+          "Cache-Control": "private, no-store",
+        },
+      });
+    },
+  },
+  {
+    id: "getAuditArchive",
+    method: "GET",
+    path: "/reports/archive",
+    tag: "Reports",
+    summary: "GeBüV / OR Art. 958f annual audit archival package",
+    area: "accounting",
+    level: "read",
+    query: z.object({ year: z.coerce.number().int().min(2000).max(2100).optional().describe("Fiscal year (default current year)") }),
+    mcp: {
+      name: "get_audit_archive",
+      description: "Generates a GeBüV / OR Art. 958f archival package for a year with financial statements, VAT return, open items, full journal, vouchers and audit verification.",
+    },
+    run: async (ctx, { query }) => {
+      const y = query.year ? Number(query.year) : Number(today().slice(0, 4));
+      return exportAuditArchive(ctx, y);
     },
   },
   {

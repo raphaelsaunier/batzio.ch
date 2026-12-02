@@ -34,6 +34,21 @@ export const systemResources: ResourceDef[] = [
     titleSql: "name",
     defaultSort: { field: "created_at", dir: "desc" },
     hooks: {
+      prepare: async (ctx, data, existing) => {
+        if (existing) {
+          const refTypeChanged = "ref_type" in data && (data.ref_type ?? null) !== (existing.ref_type ?? null);
+          const refIdChanged = "ref_id" in data && (data.ref_id ?? null) !== (existing.ref_id ?? null);
+          if (refTypeChanged || refIdChanged) {
+            const kept = await retentionReason(ctx, {
+              id: Number(existing.id),
+              ref_type: (existing.ref_type as string | null) ?? null,
+              ref_id: (existing.ref_id as number | null) ?? null,
+            });
+            if (kept) throw new AppError("locked", kept);
+          }
+        }
+        return data;
+      },
       beforeDelete: async (ctx, r) => {
         const kept = await retentionReason(ctx, { id: Number(r.id), ref_type: (r.ref_type as string | null) ?? null, ref_id: (r.ref_id as number | null) ?? null });
         if (kept) throw new AppError("locked", kept);

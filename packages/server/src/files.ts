@@ -98,7 +98,11 @@ export async function attachFile(ctx: Ctx, fileId: number, refType: string, refI
  */
 export async function retentionReason(ctx: Ctx, file: Pick<FileRow, "id" | "ref_type" | "ref_id">): Promise<string | null> {
   const voucher = await ctx.db.first<{ nr: string | null }>(
-    "SELECT nr FROM bills WHERE file_id = ? AND status != 'draft' UNION ALL SELECT nr FROM expenses WHERE file_id = ? AND status = 'booked' LIMIT 1",
+    `SELECT nr FROM bills WHERE file_id = ? AND status != 'draft'
+     UNION ALL SELECT nr FROM expenses WHERE file_id = ? AND status = 'booked'
+     UNION ALL SELECT ref_nr AS nr FROM journal_entries WHERE file_id = ? AND is_locked = 1
+     LIMIT 1`,
+    file.id,
     file.id,
     file.id,
   );

@@ -1,5 +1,5 @@
 import { AppError } from "../../errors";
-import { finalizePayslip, preparePayslip, revertPayslip } from "../../payroll";
+import { finalizePayslip, preparePayslip, revertPayslip, scheduleSalaryPayment } from "../../payroll";
 import { isValidAhvNumber } from "@batzio/core/swiss/identifiers";
 import { defineResource } from "../define";
 import { f, opt } from "../fields";
@@ -35,13 +35,16 @@ export const payrollResources: ResourceDef[] = [
       f.date("entry_date", "Entry date", { list: true, span: 2, section: "Employment" }),
       f.date("exit_date", "Exit date", { span: 2 }),
       f.percent("workload_percent", "Workload %", { default: 100, list: true, span: 2 }),
+      f.decimal("weekly_hours", "Weekly hours", { span: 2 }),
       f.enum("salary_type", "Salary type", [opt("monthly", "Monthly salary"), opt("hourly", "Hourly wage")], { default: "monthly", span: 2 }),
       f.money("monthly_salary", "Monthly gross salary", { list: true, span: 2 }),
       f.decimal("hourly_rate", "Hourly wage", { span: 2 }),
       f.boolean("thirteenth_salary", "13th salary (paid in December)", { default: true, span: 3 }),
       f.percent("bvg_rate", "BVG employee %", { default: 0, span: 2, section: "Insurance" }),
+      f.percent("bvg_employer_rate", "BVG employer %", { span: 2 }),
       f.percent("nbu_rate", "NBU employee %", { default: 0, span: 2 }),
       f.percent("ktg_rate", "KTG employee %", { default: 0, span: 2 }),
+      f.percent("ktg_employer_rate", "KTG employer %", { span: 2 }),
       f.percent("withholding_tax_rate", "Withholding tax %", { default: 0, span: 2 }),
       f.money("child_allowance", "Family allowances / month", { default: 0, span: 2 }),
       f.decimal("vacation_days", "Vacation days / year", { default: 25, span: 2 }),
@@ -153,6 +156,18 @@ export const payrollResources: ResourceDef[] = [
         run: async (ctx, r) => {
           await finalizePayslip(ctx, r);
           return { message: "Payslip finalised and booked." };
+        },
+      },
+      {
+        name: "schedule_payment",
+        label: "Schedule payment",
+        description: "Creates a salary payment order to be exported to e-banking (pain.001).",
+        icon: "CalendarClock",
+        variant: "outline",
+        available: (r) => r.status === "final",
+        run: async (ctx, r) => {
+          const id = await scheduleSalaryPayment(ctx, r);
+          return { message: "Salary payment scheduled.", redirect: { resource: "outgoing_payments", id } };
         },
       },
       {

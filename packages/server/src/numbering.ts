@@ -36,27 +36,57 @@ export function renderNumber(format: string, value: number, date = new Date()): 
 
 /** Reserves the next number of a sequence. */
 export async function nextNumber(ctx: Ctx, key: string, date = new Date()): Promise<string> {
+  const def = DEFAULT_SEQUENCES.find((s) => s.key === key);
+  const year = date.getUTCFullYear();
   let seq = await ctx.db.first<SequenceRow>("SELECT * FROM sequences WHERE key = ?", key);
   if (!seq) {
-    const def = DEFAULT_SEQUENCES.find((s) => s.key === key);
     await ctx.db.run(
       "INSERT OR IGNORE INTO sequences (key, format, next_value, reset, last_year) VALUES (?, ?, ?, ?, ?)",
       key,
       def?.format ?? `${key.toUpperCase()}-{####}`,
       def?.start ?? 1,
       def?.reset ?? "yearly",
-      date.getUTCFullYear(),
+      year,
     );
     seq = (await ctx.db.first<SequenceRow>("SELECT * FROM sequences WHERE key = ?", key))!;
   }
-  const year = date.getUTCFullYear();
-  if (seq.reset === "yearly" && seq.last_year !== year) {
+  if (seq.reset === "yearly") {
+    const startValue = seq.last_year === year ? seq.next_value : (def?.start ?? 1);
     await ctx.db.run(
-      "UPDATE sequences SET next_value = 1, last_year = ? WHERE key = ? AND (last_year IS NULL OR last_year != ?)",
+      "INSERT OR IGNORE INTO sequence_counters (key, year, next_value) VALUES (?, ?, ?)",
+      key,
       year,
+      startValue,
+    );
+    if (seq.last_year === year) {
+      await ctx.db.run(
+        "UPDATE sequence_counters SET next_value = MAX(next_value, ?) WHERE key = ? AND year = ?",
+        seq.next_value,
+        key,
+        year,
+      );
+    }
+    const row = await ctx.db.first<{ value: number }>(
+      "UPDATE sequence_counters SET next_value = next_value + 1 WHERE key = ? AND year = ? RETURNING next_value - 1 AS value",
       key,
       year,
     );
+    const value = row!.value;
+    if (year >= (seq.last_year ?? 0)) {
+      await ctx.db.run(
+        `UPDATE sequences
+         SET next_value = CASE WHEN last_year = ? THEN MAX(next_value, ?) ELSE ? END,
+             last_year = ?
+         WHERE key = ? AND (last_year IS NULL OR last_year <= ?)`,
+        year,
+        value + 1,
+        value + 1,
+        year,
+        key,
+        year,
+      );
+    }
+    return renderNumber(seq.format, value, date);
   }
   const row = await ctx.db.first<{ value: number }>(
     "UPDATE sequences SET next_value = next_value + 1 WHERE key = ? RETURNING next_value - 1 AS value",
@@ -65,10 +95,26 @@ export async function nextNumber(ctx: Ctx, key: string, date = new Date()): Prom
   return renderNumber(seq.format, row!.value, date);
 }
 
-export async function previewNumber(ctx: Ctx, key: string): Promise<string> {
+export async function previewNumber(ctx: Ctx, key: string, date = new Date()): Promise<string> {
   const seq = await ctx.db.first<SequenceRow>("SELECT * FROM sequences WHERE key = ?", key);
   const def = DEFAULT_SEQUENCES.find((s) => s.key === key);
-  const year = new Date().getUTCFullYear();
-  const value = seq ? (seq.reset === "yearly" && seq.last_year !== year ? 1 : seq.next_value) : (def?.start ?? 1);
-  return renderNumber(seq?.format ?? def?.format ?? "{####}", value);
+  const year = date.getUTCFullYear();
+  let value: number;
+  if (!seq) {
+    value = def?.start ?? 1;
+  } else if (seq.reset === "yearly") {
+    const counter = await ctx.db.first<{ next_value: number }>(
+      "SELECT next_value FROM sequence_counters WHERE key = ? AND year = ?",
+      key,
+      year,
+    );
+    if (counter) {
+      value = seq.last_year === year ? Math.max(counter.next_value, seq.next_value) : counter.next_value;
+    } else {
+      value = seq.last_year === year ? seq.next_value : (def?.start ?? 1);
+    }
+  } else {
+    value = seq.next_value;
+  }
+  return renderNumber(seq?.format ?? def?.format ?? "{####}", value, date);
 }

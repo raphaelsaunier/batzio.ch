@@ -14,9 +14,10 @@ export function mod10Recursive(digits: string): number {
  * participant number) and a document number. Non-digits are stripped.
  */
 export function createQrReference(documentNumber: string | number, prefix = ""): string {
-  const body = `${prefix.replace(/\D/g, "")}${String(documentNumber).replace(/\D/g, "")}`;
-  if (body.length > 26) throw new Error("QR reference body exceeds 26 digits");
-  const padded = body.padStart(26, "0");
+  const cleanPrefix = prefix.replace(/\D/g, "");
+  const cleanDoc = String(documentNumber).replace(/\D/g, "");
+  if (cleanPrefix.length + cleanDoc.length > 26) throw new Error("QR reference body exceeds 26 digits");
+  const padded = cleanPrefix + cleanDoc.padStart(26 - cleanPrefix.length, "0");
   return `${padded}${mod10Recursive(padded)}`;
 }
 

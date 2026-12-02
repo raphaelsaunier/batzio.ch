@@ -571,7 +571,13 @@ function entriesPhase(run: Run): Promise<boolean> {
       const body = (await translate(run.map, entry)) as Row;
       const input = await manualEntryInput(run.ctx, body, null);
       input.ref_nr = entry.reference_nr || null;
-      return Number((await createRecord(run.ctx, getResource("journal_entries")!, input)).id);
+      const res = getResource("journal_entries")!;
+      try {
+        return Number((await createRecord(run.ctx, res, input)).id);
+      } catch (error) {
+        if (toAppError(error).code !== "conflict" || !input.ref_nr) throw error;
+        return Number((await createRecord(run.ctx, res, { ...input, ref_nr: undefined })).id);
+      }
     });
   });
 }

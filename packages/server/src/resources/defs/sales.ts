@@ -1,7 +1,7 @@
 import { today } from "@batzio/core/format";
-import { patchColumns } from "../../crud";
 import { AppError } from "../../errors";
 import {
+  applyCreditNote,
   billFromPurchaseOrder,
   cancelDocument,
   convertDocument,
@@ -16,7 +16,9 @@ import {
   recordPayment,
   revertToDraft,
   runRecurring,
+  sendReminder,
   setDocumentStatus,
+  unsendReminder,
   writeOff,
   type DocKind,
 } from "../../sales";
@@ -131,7 +133,7 @@ const common = {
     description: "Reopens the document for editing and reverses any booking.",
     icon: "Undo2",
     variant: "outline",
-    available: (r) => r.status !== "draft" && r.status !== "cancelled" && !Number(r.amount_paid),
+    available: (r) => r.status !== "draft" && r.status !== "cancelled" && !Number(r.amount_paid) && !r.sent_at,
     run: async (ctx, r) => {
       await revertToDraft(ctx, r);
       return { message: "Document reverted to draft." };
@@ -426,6 +428,22 @@ const KINDS: KindConfig[] = [
           return { message: "Refund recorded." };
         },
       },
+      {
+        name: "apply_to_invoice",
+        label: "Apply to invoice",
+        description: "Offsets this credit note against an open invoice of the same customer.",
+        icon: "ArrowLeftRight",
+        variant: "outline",
+        available: is("open", "partial"),
+        input: [
+          f.ref("invoice_id", "Invoice", "invoices", { required: true }),
+          f.date("date", "Date", { required: true, default: "$today" }),
+        ],
+        run: async (ctx, r, input) => {
+          await applyCreditNote(ctx, r, Number(input.invoice_id), String(input.date ?? today()));
+          return { message: "Credit note applied to invoice." };
+        },
+      },
       common.revert(),
       common.cancel(["open"]),
       common.copy("credit_note"),
@@ -505,12 +523,14 @@ function documentFields(cfg: KindConfig): FieldDef[] {
     f.ref("contact_person_id", "Contact person", "contacts", { refFilter: { type: "person" }, span: 3 }),
     f.date("date", "Date", { list: true, sortable: true, filter: true, default: "$today", span: 2 }),
     f.date("due_date", cfg.dueLabel, { list: isInvoiceLike || cfg.kind === "quote", sortable: true, filter: true, span: 2 }),
+    f.date("supply_date", "Supply date", { span: 2, hidden: !isInvoiceLike }),
+    f.date("supply_date_to", "Supply period end", { span: 2, hidden: !isInvoiceLike }),
     f.string("reference", "Reference", { search: true, span: 2, placeholder: "Your order no." }),
     f.text("address", "Address", { span: 3, section: "Addresses", description: "Address block printed on the document; filled from the contact" }),
     f.text("delivery_address", "Delivery address", { span: 3 }),
     f.enum("language", "Language", LANGUAGE_OPTIONS, { span: 2, section: "Settings" }),
     f.enum("currency_code", "Currency", CURRENCY_OPTIONS, { span: 1 }),
-    f.decimal("exchange_rate", "Exchange rate", { default: 1, span: 1 }),
+    f.decimal("exchange_rate", "Exchange rate", { span: 1 }),
     f.enum("vat_mode", "VAT", VAT_MODE_OPTIONS, { span: 2 }),
     f.ref("payment_term_id", "Payment term", "payment_terms", { span: 2 }),
     f.ref("bank_account_id", "Bank account", "bank_accounts", { span: 2, hidden: cfg.kind === "purchase_order" || cfg.kind === "delivery" }),
@@ -564,6 +584,9 @@ export const documentResources: ResourceDef[] = KINDS.map((cfg) =>
       prepare: (ctx, data, existing) => prepareDocument(ctx, cfg.kind, data, existing),
       lockReason: documentLockReason,
       beforeDelete: async (_ctx, r) => {
+        if ((cfg.kind === "invoice" || cfg.kind === "credit_note") && (r.status !== "draft" || Number(r.was_issued) === 1)) {
+          throw new AppError("locked", "Documents that were already issued cannot be deleted. Cancel them instead.");
+        }
         if (r.status !== "draft") throw new AppError("locked", "Only drafts can be deleted. Cancel the document instead.");
       },
     },
@@ -630,7 +653,7 @@ export const salesAuxResources: ResourceDef[] = [
         icon: "Send",
         available: (r) => r.status === "draft",
         run: async (ctx, r) => {
-          await patchColumns(ctx, { table: "reminders" }, Number(r.id), { status: "sent", sent_at: new Date().toISOString() });
+          await sendReminder(ctx, Number(r.id));
           return { message: "Reminder marked as sent." };
         },
       },
@@ -640,9 +663,9 @@ export const salesAuxResources: ResourceDef[] = [
         description: "Reverts the sent flag.",
         icon: "Undo2",
         variant: "outline",
-        available: (r) => r.status === "sent",
+        available: (r) => r.status === "sent" && !Number(r.fee),
         run: async (ctx, r) => {
-          await patchColumns(ctx, { table: "reminders" }, Number(r.id), { status: "draft", sent_at: null });
+          await unsendReminder(ctx, Number(r.id));
           return { message: "Reminder marked as not sent." };
         },
       },

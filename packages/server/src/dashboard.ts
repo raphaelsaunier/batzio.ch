@@ -44,17 +44,18 @@ export async function getDashboard(ctx: Ctx): Promise<Dashboard> {
        WHERE (a.number BETWEEN '1000' AND '1099' OR a.id IN (SELECT account_id FROM bank_accounts)) AND p.date <= ?`,
       t,
     )) ?? 0;
-  const receivables = await ctx.db.first<{ open: number | null; count: number; overdue: number | null; overdue_count: number | null }>(
-    `SELECT SUM(amount_open) AS open, COUNT(*) AS count,
-            SUM(CASE WHEN due_date < ? THEN amount_open ELSE 0 END) AS overdue,
-            SUM(CASE WHEN due_date < ? THEN 1 ELSE 0 END) AS overdue_count
-     FROM documents WHERE kind = 'invoice' AND status IN ('open','partial')`,
+  const receivables = await ctx.db.first<{ open: number | null; count: number | null; overdue: number | null; overdue_count: number | null }>(
+    `SELECT CAST(SUM(ROUND(CASE WHEN kind = 'credit_note' THEN -amount_open * COALESCE(exchange_rate, 1) ELSE amount_open * COALESCE(exchange_rate, 1) END)) AS INTEGER) AS open,
+            SUM(CASE WHEN kind = 'invoice' THEN 1 ELSE 0 END) AS count,
+            CAST(SUM(CASE WHEN kind = 'invoice' AND due_date < ? THEN ROUND(amount_open * COALESCE(exchange_rate, 1)) ELSE 0 END) AS INTEGER) AS overdue,
+            SUM(CASE WHEN kind = 'invoice' AND due_date < ? THEN 1 ELSE 0 END) AS overdue_count
+     FROM documents WHERE kind IN ('invoice', 'credit_note') AND status IN ('open','partial')`,
     t,
     t,
   );
   const payables = await ctx.db.first<{ open: number | null; count: number; due_soon: number | null }>(
-    `SELECT SUM(amount_open) AS open, COUNT(*) AS count,
-            SUM(CASE WHEN due_date <= ? THEN amount_open ELSE 0 END) AS due_soon
+    `SELECT CAST(SUM(ROUND(amount_open * COALESCE(exchange_rate, 1))) AS INTEGER) AS open, COUNT(*) AS count,
+            CAST(SUM(CASE WHEN due_date <= ? THEN ROUND(amount_open * COALESCE(exchange_rate, 1)) ELSE 0 END) AS INTEGER) AS due_soon
      FROM bills WHERE status IN ('booked','partial')`,
     addDays(t, 14),
   );
@@ -85,20 +86,23 @@ export async function getDashboard(ctx: Ctx): Promise<Dashboard> {
 
   const [topCustomers, overdueInvoices, upcomingBills, tasks, activity] = await Promise.all([
     ctx.db.all<{ id: number; name: string; revenue: number }>(
-      `SELECT c.id, ${CONTACT_NAME} AS name, SUM(d.total_net) AS revenue
+      `SELECT c.id, ${CONTACT_NAME} AS name,
+              CAST(SUM(ROUND(CASE WHEN d.kind = 'credit_note' THEN -d.total_net * COALESCE(d.exchange_rate, 1) ELSE d.total_net * COALESCE(d.exchange_rate, 1) END)) AS INTEGER) AS revenue
        FROM documents d JOIN contacts c ON c.id = d.contact_id
-       WHERE d.kind = 'invoice' AND d.status NOT IN ('draft','cancelled') AND d.date >= ?
+       WHERE d.kind IN ('invoice','credit_note') AND d.status NOT IN ('draft','cancelled') AND d.date >= ?
        GROUP BY c.id ORDER BY revenue DESC LIMIT 5`,
       yearStart,
     ),
     ctx.db.all<Dashboard["overdueInvoices"][number]>(
-      `SELECT d.id, d.nr, ${CONTACT_NAME} AS contact, d.due_date, d.amount_open
+      `SELECT d.id, d.nr, ${CONTACT_NAME} AS contact, d.due_date,
+              CAST(ROUND(d.amount_open * COALESCE(d.exchange_rate, 1)) AS INTEGER) AS amount_open
        FROM documents d LEFT JOIN contacts c ON c.id = d.contact_id
        WHERE d.kind = 'invoice' AND d.status IN ('open','partial') AND d.due_date < ? ORDER BY d.due_date LIMIT 6`,
       t,
     ),
     ctx.db.all<Dashboard["upcomingBills"][number]>(
-      `SELECT b.id, b.nr, ${CONTACT_NAME} AS contact, b.due_date, b.amount_open
+      `SELECT b.id, b.nr, ${CONTACT_NAME} AS contact, b.due_date,
+              CAST(ROUND(b.amount_open * COALESCE(b.exchange_rate, 1)) AS INTEGER) AS amount_open
        FROM bills b LEFT JOIN contacts c ON c.id = b.contact_id
        WHERE b.status IN ('booked','partial') ORDER BY b.due_date LIMIT 6`,
     ),
@@ -154,10 +158,14 @@ export async function liquidityForecast(ctx: Ctx, weeks = 12): Promise<{ opening
       t,
     )) ?? 0;
   const receipts = await ctx.db.all<{ due: string | null; amount: number }>(
-    "SELECT due_date AS due, amount_open AS amount FROM documents WHERE kind = 'invoice' AND status IN ('open','partial')",
+    `SELECT due_date AS due,
+            CAST(ROUND(CASE WHEN kind = 'credit_note' THEN -amount_open * COALESCE(exchange_rate, 1) ELSE amount_open * COALESCE(exchange_rate, 1) END) AS INTEGER) AS amount
+     FROM documents WHERE kind IN ('invoice', 'credit_note') AND status IN ('open','partial')`,
   );
   const payments = await ctx.db.all<{ due: string | null; amount: number }>(
-    `SELECT COALESCE(o.execution_date, b.due_date) AS due, b.amount_open AS amount FROM bills b
+    `SELECT COALESCE(o.execution_date, b.due_date) AS due,
+            CAST(ROUND(b.amount_open * COALESCE(b.exchange_rate, 1)) AS INTEGER) AS amount
+     FROM bills b
      LEFT JOIN (SELECT bill_id, MIN(execution_date) AS execution_date FROM outgoing_payments WHERE status IN ('open','exported') GROUP BY bill_id) o ON o.bill_id = b.id
      WHERE b.status IN ('booked','partial')`,
   );
@@ -179,6 +187,7 @@ export async function liquidityForecast(ctx: Ctx, weeks = 12): Promise<{ opening
 export interface OpenItem {
   id: number;
   nr: string | null;
+  kind?: string;
   contact_id: number | null;
   contact: string | null;
   date: string;
@@ -189,26 +198,71 @@ export interface OpenItem {
   bucket: "current" | "1-30" | "31-60" | "61-90" | "90+";
 }
 
-/** Open receivables or payables with ageing buckets. */
+interface RawOpenItemRow {
+  id: number;
+  nr: string | null;
+  kind?: string;
+  contact_id: number | null;
+  contact: string | null;
+  date: string;
+  due_date: string | null;
+  total: number;
+  exchange_rate: number | null;
+  paid: number;
+}
+
+/** Open receivables or payables with ageing buckets, reconstructed historically as of `asOf`. */
 export async function openItems(ctx: Ctx, type: "receivables" | "payables", asOf = today()): Promise<{ items: OpenItem[]; buckets: Record<OpenItem["bucket"], number> }> {
   const rows =
     type === "receivables"
-      ? await ctx.db.all<Omit<OpenItem, "days_overdue" | "bucket">>(
-          `SELECT d.id, d.nr, d.contact_id, ${CONTACT_NAME} AS contact, d.date, d.due_date, d.total, d.amount_open AS open
+      ? await ctx.db.all<RawOpenItemRow>(
+          `SELECT d.id, d.nr, d.kind, d.contact_id, ${CONTACT_NAME} AS contact, d.date, d.due_date, d.total, d.exchange_rate,
+                  COALESCE((SELECT SUM(p.amount) FROM document_payments p WHERE p.document_id = d.id AND p.date <= ?), 0) AS paid
            FROM documents d LEFT JOIN contacts c ON c.id = d.contact_id
-           WHERE d.kind = 'invoice' AND d.status IN ('open','partial') ORDER BY d.due_date`,
+           WHERE d.kind IN ('invoice', 'credit_note') AND d.status NOT IN ('draft', 'cancelled') AND d.date <= ?
+           ORDER BY d.due_date`,
+          asOf,
+          asOf,
         )
-      : await ctx.db.all<Omit<OpenItem, "days_overdue" | "bucket">>(
-          `SELECT b.id, b.nr, b.contact_id, ${CONTACT_NAME} AS contact, b.date, b.due_date, b.total, b.amount_open AS open
+      : await ctx.db.all<RawOpenItemRow>(
+          `SELECT b.id, b.nr, b.contact_id, ${CONTACT_NAME} AS contact, b.date, b.due_date, b.total, b.exchange_rate,
+                  COALESCE((SELECT SUM(o.amount) FROM outgoing_payments o WHERE o.bill_id = b.id AND o.status = 'paid' AND substr(COALESCE(o.paid_at, o.execution_date), 1, 10) <= ?), 0) AS paid
            FROM bills b LEFT JOIN contacts c ON c.id = b.contact_id
-           WHERE b.status IN ('booked','partial') ORDER BY b.due_date`,
+           WHERE b.status NOT IN ('draft', 'cancelled') AND b.date <= ?
+           ORDER BY b.due_date`,
+          asOf,
+          asOf,
         );
   const buckets: Record<OpenItem["bucket"], number> = { current: 0, "1-30": 0, "31-60": 0, "61-90": 0, "90+": 0 };
-  const items = rows.map((r) => {
-    const days = r.due_date ? Math.max(0, Math.round((Date.parse(asOf) - Date.parse(r.due_date)) / 86_400_000)) : 0;
-    const bucket: OpenItem["bucket"] = days <= 0 ? "current" : days <= 30 ? "1-30" : days <= 60 ? "31-60" : days <= 90 ? "61-90" : "90+";
-    buckets[bucket] += r.open;
-    return { ...r, days_overdue: days, bucket };
-  });
+  const items: OpenItem[] = [];
+  for (const r of rows) {
+    const openRaw = r.total - r.paid;
+    if (openRaw <= 0) continue;
+    const fx = r.exchange_rate || 1;
+    const total = Math.round(r.total * fx);
+    const openBase = Math.round(openRaw * fx);
+    const isCreditNote = r.kind === "credit_note";
+    const open = isCreditNote ? -openBase : openBase;
+    const days = isCreditNote
+      ? 0
+      : r.due_date
+        ? Math.max(0, Math.round((Date.parse(asOf) - Date.parse(r.due_date)) / 86_400_000))
+        : 0;
+    const bucket: OpenItem["bucket"] = isCreditNote || days <= 0 ? "current" : days <= 30 ? "1-30" : days <= 60 ? "31-60" : days <= 90 ? "61-90" : "90+";
+    buckets[bucket] += open;
+    items.push({
+      id: r.id,
+      nr: r.nr,
+      ...(r.kind ? { kind: r.kind } : {}),
+      contact_id: r.contact_id,
+      contact: r.contact,
+      date: r.date,
+      due_date: r.due_date,
+      total,
+      open,
+      days_overdue: days,
+      bucket,
+    });
+  }
   return { items, buckets };
 }

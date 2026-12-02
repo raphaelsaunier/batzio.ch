@@ -1,4 +1,8 @@
+import { isValidUid } from "@batzio/core/swiss/identifiers";
+import { auditStatement, diff, sealAuditLog } from "./audit";
 import type { Ctx } from "./ctx";
+import type { Statement } from "./db/db";
+import { AppError } from "./errors";
 
 export interface CompanySettings {
   name: string;
@@ -23,7 +27,10 @@ export interface CompanySettings {
 export interface AccountingSettings {
   vat_registered: boolean;
   vat_method: "effective" | "net_tax_rate";
-  vat_period: "quarterly" | "semiannual" | "monthly";
+  vat_period: "quarterly" | "semiannual" | "monthly" | "annual";
+  vat_accounting_type: "agreed" | "collected";
+  vat_net_tax_rate_1: number | null;
+  vat_net_tax_rate_2: number | null;
   base_currency: string;
   /** Final total rounding for CHF documents (0.05 = 5 Rappen). */
   chf_rounding: number;
@@ -31,6 +38,11 @@ export interface AccountingSettings {
   quote_validity_days: number;
   reminder_fees: [number, number, number];
   reminder_days: number;
+  payroll_fak_rate: number;
+  payroll_uvg_bu_rate: number;
+  payroll_admin_cost_rate: number;
+  /** Null matches the employee's KTG rate 50/50. */
+  payroll_ktg_employer_rate: number | null;
 }
 
 export interface DocumentTexts {
@@ -67,12 +79,19 @@ export const DEFAULT_ACCOUNTING: AccountingSettings = {
   vat_registered: true,
   vat_method: "effective",
   vat_period: "quarterly",
+  vat_accounting_type: "agreed",
+  vat_net_tax_rate_1: null,
+  vat_net_tax_rate_2: null,
   base_currency: "CHF",
   chf_rounding: 0.05,
   default_payment_days: 30,
   quote_validity_days: 30,
   reminder_fees: [0, 20, 30],
   reminder_days: 10,
+  payroll_fak_rate: 1.2,
+  payroll_uvg_bu_rate: 0.5,
+  payroll_admin_cost_rate: 3,
+  payroll_ktg_employer_rate: null,
 };
 
 /** Company-specific overrides; empty values fall back to the localized defaults below. */
@@ -175,12 +194,33 @@ export async function getSettings<K extends keyof SettingsMap>(ctx: Ctx, key: K)
 export async function saveSettings<K extends keyof SettingsMap>(ctx: Ctx, key: K, value: Partial<SettingsMap[K]>) {
   const current = await getSettings(ctx, key);
   const next = { ...current, ...value };
-  await ctx.db.run(
-    `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
-    key,
-    JSON.stringify(next),
-    new Date().toISOString(),
-  );
+  if (key === "company") {
+    const vat = (next as CompanySettings).vat_number?.trim();
+    if (vat && !isValidUid(vat)) {
+      throw new AppError("validation", "The VAT number is not a valid Swiss UID.", { vat_number: "Invalid UID" });
+    }
+  }
+  const changes = diff(current as unknown as Record<string, unknown>, next as unknown as Record<string, unknown>);
+  const hasChanges = Object.keys(changes).length > 0;
+  const stmts: Statement[] = [
+    {
+      sql: `INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      params: [key, JSON.stringify(next), new Date().toISOString()],
+    },
+  ];
+  if (hasChanges) {
+    stmts.push(
+      auditStatement(ctx, {
+        action: "update",
+        resource: "settings",
+        resourceId: key,
+        summary: `Updated ${key} settings`,
+        changes,
+      }),
+    );
+  }
+  await ctx.db.batch(stmts);
+  if (hasChanges) await sealAuditLog(ctx).catch(() => undefined);
   return next;
 }

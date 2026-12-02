@@ -1,8 +1,10 @@
-import { formatAmount } from "@batzio/core/format";
-import { today } from "@batzio/core/format";
+import { formatAmount, today } from "@batzio/core/format";
+import { SYSTEM_ACCOUNTS } from "@batzio/core/swiss/chart-of-accounts";
 import {
   assertPeriodOpen,
+  carryForwardResult,
   closeBusinessYear,
+  loadAccounts,
   rebuildPostings,
   reverseEntry,
   settleVat,
@@ -14,6 +16,13 @@ import { AppError } from "../../errors";
 import { defineResource } from "../define";
 import { f, opt } from "../fields";
 import type { ResourceDef, Row } from "../types";
+
+const VAT_ACCOUNT_NUMBERS = new Set<string>([
+  SYSTEM_ACCOUNTS.inputVatMaterial,
+  SYSTEM_ACCOUNTS.inputVatInvestment,
+  SYSTEM_ACCOUNTS.vatPayable,
+  SYSTEM_ACCOUNTS.vatSettlement,
+]);
 
 const ACCOUNT_TYPES = [
   opt("asset", "Asset", "info"),
@@ -64,6 +73,13 @@ export const accountingResources: ResourceDef[] = [
     titleSql: "number || ' ' || name",
     defaultSort: { field: "number", dir: "asc" },
     hooks: {
+      prepare: async (ctx, data, existing) => {
+        if (existing && data.type !== undefined && data.type !== existing.type) {
+          const used = await ctx.db.value<number>("SELECT COUNT(*) FROM postings WHERE account_id = ?", existing.id);
+          if (used) throw new AppError("locked", "Account type cannot be changed once bookings exist.");
+        }
+        return data;
+      },
       beforeDelete: async (ctx, r) => {
         if (r.is_system) throw new AppError("locked", "System accounts are used by automatic bookings and cannot be deleted.");
         const used = await ctx.db.value<number>("SELECT COUNT(*) FROM postings WHERE account_id = ?", r.id);
@@ -121,6 +137,9 @@ export const accountingResources: ResourceDef[] = [
       ),
       f.ref("account_id", "VAT account", "accounts", { list: true, span: 2 }),
       f.string("vat_form_digit", "VAT form digit", { list: true, span: 1 }),
+      f.boolean("is_reverse_charge", "Reverse charge", { default: false, list: false, span: 1 }),
+      f.ref("contra_account_id", "Contra VAT account", "accounts", { span: 2 }),
+      f.string("contra_vat_form_digit", "Contra VAT digit", { span: 1 }),
       f.date("valid_from", "Valid from", { span: 1 }),
       f.date("valid_to", "Valid to", { span: 1 }),
       f.boolean("is_active", "Active", { default: true, list: true, filter: true, span: 1 }),
@@ -128,6 +147,17 @@ export const accountingResources: ResourceDef[] = [
     titleSql: "code || ' (' || rate || '%)'",
     defaultSort: { field: "code", dir: "asc" },
     hooks: {
+      prepare: async (ctx, data, existing) => {
+        if (existing) {
+          const immutable = ["rate", "type", "vat_form_digit", "account_id", "is_reverse_charge", "contra_account_id"] as const;
+          const changed = immutable.some((k) => data[k] !== undefined && (data[k] ?? null) !== (existing[k] ?? null));
+          if (changed) {
+            const used = await ctx.db.value<number>("SELECT COUNT(*) FROM postings WHERE tax_id = ?", existing.id);
+            if (used) throw new AppError("locked", "VAT code settings cannot be changed once bookings exist.");
+          }
+        }
+        return data;
+      },
       beforeDelete: async (ctx, r) => {
         const used = await ctx.db.value<number>("SELECT COUNT(*) FROM postings WHERE tax_id = ?", r.id);
         if (used) throw new AppError("locked", "This VAT code has bookings. Deactivate it instead.");
@@ -174,6 +204,7 @@ export const accountingResources: ResourceDef[] = [
           f.money("amount", "Amount", { required: true, description: "Gross amount (incl. VAT when a VAT code is set)" }),
           f.ref("tax_id", "VAT", "taxes"),
           f.money("vat_amount", "VAT amount", { readOnly: true }),
+          f.enum("tax_side", "VAT side", [opt("debit", "Debit"), opt("credit", "Credit")], { hidden: true }),
           f.string("description", "Text"),
           f.ref("contact_id", "Contact", "contacts"),
         ],
@@ -194,10 +225,30 @@ export const accountingResources: ResourceDef[] = [
         r.is_locked ? "This entry is locked (automatic booking or closed period). Book a reversal or correct the source document." : null,
       beforeDelete: async (ctx, r) => {
         if (r.is_locked) throw new AppError("locked", "Locked entries cannot be deleted. Book a reversal instead.");
-        await assertPeriodOpen(ctx, String(r.date));
+        const lines = (r.lines as EntryLineInput[] | undefined) ?? [];
+        const accounts = await loadAccounts(ctx);
+        const touchesVat = lines.some((l) => {
+          if (l.tax_id) return true;
+          const d = accounts.get(Number(l.debit_account_id));
+          const c = accounts.get(Number(l.credit_account_id));
+          return Boolean((d && VAT_ACCOUNT_NUMBERS.has(d.number)) || (c && VAT_ACCOUNT_NUMBERS.has(c.number)));
+        });
+        await assertPeriodOpen(ctx, String(r.date), { checkVat: touchesVat });
       },
     },
     actions: [
+      {
+        name: "lock",
+        label: "Lock entry",
+        description: "Finalizes this manual entry so it can no longer be edited or deleted (GeBüV).",
+        icon: "Lock",
+        variant: "outline",
+        available: (r: Row) => !r.is_locked,
+        run: async (ctx, r) => {
+          await patchColumns(ctx, { table: "journal_entries" }, Number(r.id), { is_locked: 1 });
+          return { message: "Entry locked." };
+        },
+      },
       {
         name: "reverse",
         label: "Book reversal",
@@ -232,7 +283,7 @@ export const accountingResources: ResourceDef[] = [
         f.money("debit", "Debit", { list: true }),
         f.money("credit", "Credit", { list: true }),
         f.ref("tax_id", "VAT", "taxes", { list: true, filter: true }),
-        f.enum("tax_role", "VAT role", [opt("base", "Taxable base"), opt("tax", "Tax")], { list: true, filter: true }),
+        f.enum("tax_role", "VAT role", [opt("base", "Taxable base"), opt("tax", "Tax"), opt("reverse_tax", "Reverse charge tax")], { list: true, filter: true }),
         f.string("description", "Text", { list: true, search: true }),
         f.ref("contra_account_id", "Contra account", "accounts", { list: true }),
         f.int("line_id", "Line", { hidden: true }),
@@ -265,10 +316,19 @@ export const accountingResources: ResourceDef[] = [
     defaultSort: { field: "start_date", dir: "desc" },
     hooks: {
       lockReason: (r) => (r.status === "closed" ? "Closed business years cannot be edited." : null),
-      prepare: (_ctx, data, existing) => {
+      prepare: async (ctx, data, existing) => {
         const start = String(data.start_date ?? existing?.start_date);
         const end = String(data.end_date ?? existing?.end_date);
         if (end <= start) throw new AppError("validation", "The end must be after the start.", { end_date: "Must be after start" });
+        const overlap = await ctx.db.first<{ name: string }>(
+          "SELECT name FROM business_years WHERE start_date <= ? AND end_date >= ? AND id != ?",
+          end,
+          start,
+          existing?.id ?? -1,
+        );
+        if (overlap) {
+          throw new AppError("validation", "Business year overlaps with {year}.", { start_date: "Overlaps existing year" }, { year: overlap.name });
+        }
         return data;
       },
     },
@@ -294,16 +354,49 @@ export const accountingResources: ResourceDef[] = [
         confirm: "Reopen this business year?",
         available: (r) => r.status === "closed",
         run: async (ctx, r) => {
+          const laterClosed = await ctx.db.value<number>(
+            "SELECT COUNT(*) FROM business_years WHERE status = 'closed' AND start_date > ?",
+            r.end_date,
+          );
+          if (laterClosed) throw new AppError("conflict", "Reopen later business years first.");
+          await patchColumns(ctx, { table: "business_years" }, Number(r.id), { status: "open", closed_at: null, closing_entry_id: null });
           if (r.closing_entry_id) {
-            await ctx.db.run("DELETE FROM journal_entries WHERE id = ?", r.closing_entry_id);
+            await reverseEntry(ctx, Number(r.closing_entry_id), String(r.end_date), `Reopen business year ${r.name}`);
           }
           await ctx.db.run(
-            "UPDATE journal_entries SET is_locked = 0 WHERE date BETWEEN ? AND ? AND type = 'manual'",
+            `UPDATE journal_entries SET is_locked = 0
+             WHERE date BETWEEN ? AND ? AND type = 'manual'
+               AND NOT EXISTS (
+                 SELECT 1 FROM vat_periods vp
+                 WHERE vp.status IN ('submitted', 'closed') AND journal_entries.date BETWEEN vp.start_date AND vp.end_date
+               )`,
             r.start_date,
             r.end_date,
           );
-          await patchColumns(ctx, { table: "business_years" }, Number(r.id), { status: "open", closed_at: null, closing_entry_id: null });
           return { message: "Business year reopened." };
+        },
+      },
+      {
+        name: "carry_forward",
+        label: "Carry forward result",
+        description: "Transfers the annual profit or loss (2979) to retained earnings (2970), statutory reserve (2950), and dividends (2261).",
+        icon: "ArrowRightLeft",
+        variant: "outline",
+        available: (r) => r.status === "closed",
+        input: [
+          f.date("date", "Booking date", { required: true, default: "$today" }),
+          f.money("reserve_amount", "Statutory reserve (2950)"),
+          f.money("dividend_amount", "Dividend distribution (2261)"),
+        ],
+        run: async (ctx, _r, input) => {
+          const id = await carryForwardResult(ctx, {
+            date: String(input.date ?? today()),
+            reserveAmount: input.reserve_amount ? Number(input.reserve_amount) : 0,
+            dividendAmount: input.dividend_amount ? Number(input.dividend_amount) : 0,
+          });
+          return id
+            ? { message: "Annual result carried forward.", redirect: { resource: "journal_entries", id } }
+            : { message: "No annual result to carry forward." };
         },
       },
     ],
@@ -330,6 +423,14 @@ export const accountingResources: ResourceDef[] = [
     ],
     titleSql: "name",
     defaultSort: { field: "start_date", dir: "desc" },
+    hooks: {
+      lockReason: (r) => (r.status !== "open" ? "Submitted VAT periods cannot be edited." : null),
+      beforeDelete: async (_ctx, r) => {
+        if (r.status !== "open" || r.settlement_entry_id) {
+          throw new AppError("locked", "Submitted or settled VAT periods cannot be deleted.");
+        }
+      },
+    },
     actions: [
       {
         name: "settle",
@@ -351,6 +452,11 @@ export const accountingResources: ResourceDef[] = [
         variant: "outline",
         available: (r) => r.status === "open",
         run: async (ctx, r) => {
+          await ctx.db.run(
+            "UPDATE journal_entries SET is_locked = 1 WHERE date BETWEEN ? AND ?",
+            r.start_date,
+            r.end_date,
+          );
           await patchColumns(ctx, { table: "vat_periods" }, Number(r.id), { status: "submitted", submitted_at: new Date().toISOString() });
           return { message: "VAT period marked as submitted." };
         },

@@ -105,7 +105,20 @@ export async function reportView(ctx: Ctx, id: string, query: ReportQuery, t: TF
     case "balance-sheet":
     case "income-statement": {
       const date = query.date ?? today();
-      const r: Report = id === "balance-sheet" ? await balanceSheet(ctx, date) : await incomeStatement(ctx, from, to);
+      const r = (id === "balance-sheet" ? await balanceSheet(ctx, date) : await incomeStatement(ctx, from, to)) as Report & {
+        priorPeriod?: { from: string | null; to: string };
+        provisionalCount?: number;
+        currency?: string;
+        sections: {
+          title: string;
+          lines: (Report["sections"][number]["lines"][number] & { priorAmount?: number | null })[];
+          total: number;
+        }[];
+      };
+      const hasPrior = r.sections.some((s) => s.lines.some((l) => l.priorAmount !== undefined && l.priorAmount !== null));
+      const columns = hasPrior
+        ? [col("Account", "code"), col("Description"), col("Amount", "money"), col("Prior period", "money")]
+        : [col("Account", "code"), col("Description"), col("Amount", "money")];
       return {
         ...base,
         subtitle: id === "balance-sheet" ? t("As of {date}", { date: formatDate(date) }) : range,
@@ -114,9 +127,11 @@ export async function reportView(ctx: Ctx, id: string, query: ReportQuery, t: TF
         summary: r.result ? [{ label: t(r.result.label), value: r.result.amount / 100, tone: r.result.amount < 0 ? "danger" : "success" }] : [],
         tables: r.sections.map((s) => ({
           title: t(s.title),
-          columns: [col("Account", "code"), col("Description"), col("Amount", "money")],
+          columns,
           rows: s.lines.map((l) => ({
-            cells: [l.number ?? null, l.kind === "account" ? l.label : t(l.label), major(l.amount)],
+            cells: hasPrior
+              ? [l.number ?? null, l.kind === "account" ? l.label : t(l.label), major(l.amount), major(l.priorAmount)]
+              : [l.number ?? null, l.kind === "account" ? l.label : t(l.label), major(l.amount)],
             style: l.kind === "account" ? undefined : l.kind === "group" ? "section" : "total",
             indent: l.level,
             link: l.accountId ? { resource: "accounts", id: l.accountId } : undefined,
@@ -142,44 +157,83 @@ export async function reportView(ctx: Ctx, id: string, query: ReportQuery, t: TF
       };
     }
     case "vat": {
-      const v = await vatReport(ctx, from, to);
+      const v = (await vatReport(ctx, from, to)) as Awaited<ReturnType<typeof vatReport>> & {
+        method?: "effective" | "net_tax_rate";
+        reconciliation?: { vatTurnover: number; glRevenue: number; difference: number };
+      };
       const d = v.digits as Record<string, number>;
-      const line = (digit: string, base: number | null, tax: number | null, total = false): ReportRow => ({
-        cells: [digit, t(VAT_FORM_DIGITS[digit as keyof typeof VAT_FORM_DIGITS] ?? digit), major(base), major(tax)],
+      const num = (key: string) => d[key] ?? 0;
+      const nz = (key: string) => num(key) !== 0;
+      const nzPair = (key: string) => num(key) !== 0 || num(`${key}_tax`) !== 0;
+      const isNetTaxRate = v.method === "net_tax_rate";
+      const line = (digit: string, baseVal: number | null, taxVal: number | null, total = false): ReportRow => ({
+        cells: [digit, t(VAT_FORM_DIGITS[digit as keyof typeof VAT_FORM_DIGITS] ?? digit), major(baseVal), major(taxVal)],
         style: total ? "total" : undefined,
       });
+      const vatRows: ReportRow[] = [
+        line("200", num("200"), null),
+        ...(nz("205") ? [line("205", num("205"), null)] : []),
+        line("220", num("220"), null),
+        line("221", num("221"), null),
+        ...(nz("225") ? [line("225", num("225"), null)] : []),
+        line("230", num("230"), null),
+        ...(nz("235") ? [line("235", num("235"), null)] : []),
+        ...(nz("280") ? [line("280", num("280"), null)] : []),
+        line("289", num("289"), null),
+        line("299", num("299"), null, true),
+        ...(nzPair("302") ? [line("302", num("302"), num("302_tax"))] : []),
+        line("303", num("303"), num("303_tax")),
+        ...(nzPair("312") ? [line("312", num("312"), num("312_tax"))] : []),
+        line("313", num("313"), num("313_tax")),
+        ...(isNetTaxRate || nzPair("322") ? [line("322", num("322"), num("322_tax"))] : []),
+        ...(isNetTaxRate || nzPair("332") ? [line("332", num("332"), num("332_tax"))] : []),
+        ...(nzPair("342") ? [line("342", num("342"), num("342_tax"))] : []),
+        line("343", num("343"), num("343_tax")),
+        line("382", num("382"), num("382_tax")),
+        line("399", null, num("399"), true),
+        line("400", null, num("400")),
+        line("405", null, num("405")),
+        ...(nz("410") ? [line("410", null, num("410"))] : []),
+        ...(nz("415") ? [line("415", null, num("415"))] : []),
+        ...(nz("420") ? [line("420", null, num("420"))] : []),
+        line("479", null, num("479"), true),
+        line("500", null, num("500"), true),
+        line("510", null, num("510"), true),
+        ...(nz("900") ? [line("900", num("900"), null)] : []),
+        ...(nz("910") ? [line("910", num("910"), null)] : []),
+      ];
+      const tables: ReportTable[] = [
+        {
+          title: t("VAT return"),
+          columns: [col("Digit", "code"), col("Description"), col("Turnover / base", "money"), col("Tax", "money")],
+          rows: vatRows,
+        },
+        {
+          title: t("By VAT code"),
+          columns: [col("Code", "code"), col("Name"), col("Rate %", "number"), col("Digit", "code"), col("Base", "money"), col("Tax", "money")],
+          rows: v.lines.map((l) => ({ cells: [l.code, l.name, l.rate, l.digit, major(l.base), major(l.tax)] })),
+        },
+      ];
+      if (v.reconciliation) {
+        tables.push({
+          title: t("VAT reconciliation"),
+          columns: [col("Description"), col("Amount", "money")],
+          rows: [
+            { cells: [t("VAT turnover (digit 200)"), major(v.reconciliation.vatTurnover)] },
+            { cells: [t("GL revenue (class 3)"), major(v.reconciliation.glRevenue)] },
+            { cells: [t("Difference"), major(v.reconciliation.difference)], style: "total" },
+          ],
+        });
+      }
       return {
         ...base,
         subtitle: range,
         query: { from, to },
-        summary: [{ label: t("VAT payable"), value: (d["500"] ?? 0) / 100 }],
-        tables: [
-          {
-            title: t("VAT return"),
-            columns: [col("Digit", "code"), col("Description"), col("Turnover / base", "money"), col("Tax", "money")],
-            rows: [
-              line("200", d["200"], null),
-              line("221", d["221"], null),
-              line("230", d["230"], null),
-              line("289", d["289"], null),
-              line("299", d["299"], null, true),
-              line("303", d["303"], d["303_tax"]),
-              line("313", d["313"], d["313_tax"]),
-              line("343", d["343"], d["343_tax"]),
-              line("399", null, d["399"], true),
-              line("400", null, d["400"]),
-              line("405", null, d["405"]),
-              line("479", null, d["479"], true),
-              line("500", null, d["500"], true),
-              line("510", null, d["510"], true),
-            ],
-          },
-          {
-            title: t("By VAT code"),
-            columns: [col("Code", "code"), col("Name"), col("Rate %", "number"), col("Digit", "code"), col("Base", "money"), col("Tax", "money")],
-            rows: v.lines.map((l) => ({ cells: [l.code, l.name, l.rate, l.digit, major(l.base), major(l.tax)] })),
-          },
-        ],
+        summary:
+          num("510") > 0
+            ? [{ label: t("VAT credit"), value: num("510") / 100, tone: "success" }]
+            : [{ label: t("VAT payable"), value: num("500") / 100 }],
+        tables,
       };
     }
     case "ledger": {
@@ -211,7 +265,7 @@ export async function reportView(ctx: Ctx, id: string, query: ReportQuery, t: TF
     }
     case "journal": {
       const entries = await ctx.db.all<{ id: number; ref_nr: string; date: string; description: string }>(
-        "SELECT id, ref_nr, date, description FROM journal_entries WHERE date BETWEEN ? AND ? ORDER BY date, id LIMIT 500",
+        "SELECT id, ref_nr, date, description FROM journal_entries WHERE date BETWEEN ? AND ? ORDER BY date, id",
         from,
         to,
       );
@@ -223,17 +277,21 @@ export async function reportView(ctx: Ctx, id: string, query: ReportQuery, t: TF
         from,
         to,
       );
+      const linesByEntry = new Map<number, typeof lines>();
+      for (const l of lines) {
+        const list = linesByEntry.get(l.entry_id);
+        if (list) list.push(l);
+        else linesByEntry.set(l.entry_id, [l]);
+      }
       const rows: ReportRow[] = [];
       for (const e of entries) {
-        lines
-          .filter((l) => l.entry_id === e.id)
-          .forEach((l, i) =>
-            rows.push({
-              cells: [i === 0 ? e.date : null, i === 0 ? e.ref_nr : null, i === 0 ? e.description : l.description, l.debit, l.credit, l.tax, major(l.amount)],
-              style: i === 0 ? undefined : "muted",
-              link: { resource: "journal_entries", id: e.id },
-            }),
-          );
+        (linesByEntry.get(e.id) ?? []).forEach((l, i) =>
+          rows.push({
+            cells: [i === 0 ? e.date : null, i === 0 ? e.ref_nr : null, i === 0 ? e.description : l.description, l.debit, l.credit, l.tax, major(l.amount)],
+            style: i === 0 ? undefined : "muted",
+            link: { resource: "journal_entries", id: e.id },
+          }),
+        );
       }
       return {
         ...base,
@@ -244,12 +302,13 @@ export async function reportView(ctx: Ctx, id: string, query: ReportQuery, t: TF
     }
     case "receivables":
     case "payables": {
-      const r = await openItems(ctx, id);
-      const resource = id === "receivables" ? "invoices" : "bills";
+      const asOf = query.date ?? today();
+      const r = await openItems(ctx, id, asOf);
+      const defaultResource = id === "receivables" ? "invoices" : "bills";
       return {
         ...base,
-        subtitle: t("As of {date}", { date: formatDate(today()) }),
-        query: {},
+        subtitle: t("As of {date}", { date: formatDate(asOf) }),
+        query: query.date ? { date: asOf } : {},
         summary: (Object.entries(r.buckets) as [string, number][]).map(([bucket, amount]) => ({
           label: bucket === "current" ? t("Not yet due") : t("{range} days", { range: bucket }),
           value: amount / 100,
@@ -258,7 +317,10 @@ export async function reportView(ctx: Ctx, id: string, query: ReportQuery, t: TF
         tables: [
           {
             columns: [col("Number", "code"), col(id === "receivables" ? "Customer" : "Supplier"), col("Date", "date"), col("Due", "date"), col("Days overdue", "number"), col("Total", "money"), col("Open", "money")],
-            rows: r.items.map((i) => ({ cells: [i.nr, i.contact, i.date, i.due_date, i.days_overdue || null, major(i.total), major(i.open)], link: { resource, id: i.id } })),
+            rows: r.items.map((i) => ({
+              cells: [i.nr, i.contact, i.date, i.due_date, i.days_overdue || null, major(i.total), major(i.open)],
+              link: { resource: i.kind === "credit_note" ? "credit_notes" : defaultResource, id: i.id },
+            })),
           },
         ],
       };

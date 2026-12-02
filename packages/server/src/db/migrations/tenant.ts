@@ -854,4 +854,56 @@ CREATE TABLE duplicates (
 CREATE INDEX duplicates_status ON duplicates(status);
 `,
   },
+  {
+    id: 5,
+    name: "swiss_accounting_compliance",
+    sql: `
+-- Per-year counters for yearly sequences so prior-year postings never reset the current year.
+CREATE TABLE sequence_counters (
+  key TEXT NOT NULL,
+  year INTEGER NOT NULL,
+  next_value INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (key, year)
+);
+
+-- Tax side on journal lines (debit/credit) and foreign-currency tracking on postings.
+ALTER TABLE journal_lines ADD COLUMN tax_side TEXT;
+ALTER TABLE postings ADD COLUMN currency_code TEXT NOT NULL DEFAULT 'CHF';
+ALTER TABLE postings ADD COLUMN exchange_rate REAL NOT NULL DEFAULT 1;
+ALTER TABLE postings ADD COLUMN amount_foreign INTEGER;
+
+-- Reverse-charge (Bezugsteuer) tax configuration.
+ALTER TABLE taxes ADD COLUMN is_reverse_charge INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE taxes ADD COLUMN contra_account_id INTEGER REFERENCES accounts(id);
+ALTER TABLE taxes ADD COLUMN contra_vat_form_digit TEXT;
+
+-- Supply period (Art. 26 MWSTG) and immutable issued flag on sales documents.
+ALTER TABLE documents ADD COLUMN supply_date TEXT;
+ALTER TABLE documents ADD COLUMN supply_date_to TEXT;
+ALTER TABLE documents ADD COLUMN was_issued INTEGER NOT NULL DEFAULT 0;
+
+-- Foreign-currency base amounts and exchange rates on payments and expenses.
+ALTER TABLE document_payments ADD COLUMN amount_base INTEGER;
+ALTER TABLE document_payments ADD COLUMN exchange_rate REAL;
+ALTER TABLE outgoing_payments ADD COLUMN amount_base INTEGER;
+ALTER TABLE outgoing_payments ADD COLUMN exchange_rate REAL;
+ALTER TABLE expenses ADD COLUMN exchange_rate REAL NOT NULL DEFAULT 1;
+
+-- Employer contribution rates and weekly hours for Swiss payroll (BVG/KTG/NBU).
+ALTER TABLE employees ADD COLUMN bvg_employer_rate REAL;
+ALTER TABLE employees ADD COLUMN ktg_employer_rate REAL;
+ALTER TABLE employees ADD COLUMN weekly_hours REAL;
+
+-- Prevent duplicate journal reference numbers.
+CREATE UNIQUE INDEX journal_entries_ref_nr ON journal_entries(ref_nr) WHERE ref_nr IS NOT NULL;
+
+-- Backfill yearly sequence counters and was_issued for already-migrated tenants.
+INSERT OR IGNORE INTO sequence_counters (key, year, next_value)
+SELECT key, COALESCE(last_year, CAST(strftime('%Y','now') AS INTEGER)), next_value
+FROM sequences
+WHERE reset = 'yearly';
+
+UPDATE documents SET was_issued = 1 WHERE status != 'draft' OR issued_at IS NOT NULL;
+`,
+  },
 ];

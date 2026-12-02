@@ -59,6 +59,12 @@ export async function seedTenant(ctx: Ctx, input: { name: string; language: Lang
       sql: "INSERT OR IGNORE INTO sequences (key, format, next_value, reset, last_year) VALUES (?, ?, ?, ?, ?)",
       params: [seq.key, seq.format, seq.start ?? 1, seq.reset, year],
     });
+    if (seq.reset === "yearly") {
+      s.push({
+        sql: "INSERT OR IGNORE INTO sequence_counters (key, year, next_value) VALUES (?, ?, ?)",
+        params: [seq.key, year, seq.start ?? 1],
+      });
+    }
   }
   for (const [code, name] of COUNTRIES) s.push({ sql: "INSERT INTO countries (code, name, created_by, updated_by) VALUES (?, ?, ?, ?)", params: [code, name, ...by] });
   for (const [code, name] of [["de", "Deutsch"], ["fr", "Français"], ["it", "Italiano"], ["en", "English"], ["rm", "Rumantsch"]]) {
@@ -116,10 +122,11 @@ export async function seedTenant(ctx: Ctx, input: { name: string; language: Lang
     });
   }
   for (const t of DEFAULT_TAXES) {
+    const ext = t as typeof t & { isReverseCharge?: boolean; contraAccountNumber?: string | null; contraVatFormDigit?: string | null };
     s.push({
-      sql: `INSERT INTO taxes (code, name, rate, type, category, account_id, vat_form_digit, valid_from, created_by, updated_by)
-            VALUES (?, ?, ?, ?, ?, (SELECT id FROM accounts WHERE number = ?), ?, '2024-01-01', ?, ?)`,
-      params: [t.code, t.name, t.rate, t.type, t.category, t.accountNumber, t.vatFormDigit, ...by],
+      sql: `INSERT INTO taxes (code, name, rate, type, category, account_id, vat_form_digit, is_reverse_charge, contra_account_id, contra_vat_form_digit, valid_from, created_by, updated_by)
+            VALUES (?, ?, ?, ?, ?, (SELECT id FROM accounts WHERE number = ?), ?, ?, (SELECT id FROM accounts WHERE number = ?), ?, '2024-01-01', ?, ?)`,
+      params: [t.code, t.name, t.rate, t.type, t.category, t.accountNumber, t.vatFormDigit, ext.isReverseCharge ? 1 : 0, ext.contraAccountNumber ?? null, ext.contraVatFormDigit ?? null, ...by],
     });
   }
   s.push({

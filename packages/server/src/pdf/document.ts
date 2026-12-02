@@ -2,7 +2,7 @@ import { calculateDocument } from "@batzio/core/calc/documents";
 import { formatAmount, formatDate, formatDecimal } from "@batzio/core/format";
 import { fromCents } from "@batzio/core/money";
 import { isValidIban } from "@batzio/core/swiss/iban";
-import type { QrBillData } from "@batzio/core/swiss/qr-bill";
+import { validateQrBill, type QrBillData } from "@batzio/core/swiss/qr-bill";
 import { createScorReference } from "@batzio/core/swiss/references";
 import type { Ctx } from "../ctx";
 import { loadContact, roundingStep, type ContactRow, type DocumentRow } from "../sales";
@@ -130,6 +130,19 @@ const TITLE_KEY: Record<string, LabelKey> = {
   purchase_order: "purchase_order",
 };
 
+const DOC_LABELS = {
+  supply_date: ["Leistungsdatum", "Date de prestation", "Data di prestazione", "Supply date"],
+  supply_period: ["Leistungszeitraum", "Période de prestation", "Periodo di prestazione", "Supply period"],
+  vat_col: ["MWST", "TVA", "IVA", "VAT"],
+  not_vat_subject: ["Nicht mehrwertsteuerpflichtig", "Non assujetti à la TVA", "Non soggetto all'IVA", "Not subject to VAT"],
+} as const;
+
+const DOC_LANG_IDX: Record<string, number> = { de: 0, fr: 1, it: 2, en: 3 };
+
+function docLabel(lang: string, key: keyof typeof DOC_LABELS): string {
+  return DOC_LABELS[key][DOC_LANG_IDX[lang] ?? 0];
+}
+
 export async function renderDocumentPdf(ctx: Ctx, doc: DocumentRow): Promise<Uint8Array> {
   const lang = doc.language || "de";
   const [company, contact, person] = await Promise.all([
@@ -152,6 +165,15 @@ export async function renderDocumentPdf(ctx: Ctx, doc: DocumentRow): Promise<Uin
   const dueKey: LabelKey = doc.kind === "quote" ? "due_quote" : doc.kind === "invoice" || doc.kind === "credit_note" ? "due_invoice" : "due_delivery";
   const meta: [string, string][] = [[t(lang, "date"), formatDate(doc.date)]];
   if (doc.due_date) meta.push([t(lang, dueKey), formatDate(doc.due_date)]);
+  const { supply_date: supplyDate, supply_date_to: supplyDateTo } = doc as DocumentRow & {
+    supply_date?: string | null;
+    supply_date_to?: string | null;
+  };
+  if (supplyDate && supplyDateTo && supplyDate !== supplyDateTo) {
+    meta.push([docLabel(lang, "supply_period"), `${formatDate(supplyDate)} – ${formatDate(supplyDateTo)}`]);
+  } else if (supplyDate || supplyDateTo) {
+    meta.push([docLabel(lang, "supply_date"), formatDate(supplyDate ?? supplyDateTo)]);
+  }
   if (contact?.nr) meta.push([t(lang, "customer_no"), contact.nr]);
   if (doc.reference) meta.push([t(lang, "reference"), doc.reference]);
   if (person) meta.push([t(lang, "contact"), `${person.name_2 ?? ""} ${person.name_1}`.trim()]);
@@ -168,17 +190,25 @@ export async function renderDocumentPdf(ctx: Ctx, doc: DocumentRow): Promise<Uin
 
   // ------------------------------------------------------------ positions
   const showPrices = doc.kind !== "delivery";
+  const anyDiscount = doc.positions.some((p) => (p.type === "item" || p.type === "custom") && p.discount_percent);
+  const distinctRates = new Set(
+    doc.positions
+      .filter((p) => (p.type === "item" || p.type === "custom") && !p.is_optional)
+      .map((p) => p.tax_rate),
+  );
+  const showLineVat = showPrices && doc.vat_mode !== "none" && distinctRates.size > 1;
+  const shiftForBoth = showLineVat && anyDiscount ? 12 * MM : 0;
   const col = {
     pos: left,
     desc: left + 10 * MM,
-    qty: right - (showPrices ? 76 : 18) * MM,
-    unit: right - (showPrices ? 74 : 16) * MM,
-    price: right - 38 * MM,
-    disc: right - 26 * MM,
+    qty: right - (showPrices ? 76 : 18) * MM - shiftForBoth,
+    unit: right - (showPrices ? 74 : 16) * MM - shiftForBoth,
+    price: right - 38 * MM - shiftForBoth,
+    disc: right - 26 * MM - shiftForBoth,
+    vat: right - 25 * MM,
     total: right,
   };
   const descWidth = (showPrices ? col.qty - 14 * MM : col.qty - 16 * MM) - col.desc;
-  const anyDiscount = doc.positions.some((p) => (p.type === "item" || p.type === "custom") && p.discount_percent);
 
   const tableHeader = () => {
     w.rect(left - 2, w.y - 3, w.contentWidth + 4, 16, brand.accentLight);
@@ -189,6 +219,7 @@ export async function renderDocumentPdf(ctx: Ctx, doc: DocumentRow): Promise<Uin
     if (showPrices) {
       w.text(t(lang, "price"), col.price, w.y, { size: 7.5, bold: true, color: brand.accent, align: "right" });
       if (anyDiscount) w.text(t(lang, "discount"), col.disc, w.y, { size: 7.5, bold: true, color: brand.accent, align: "right" });
+      if (showLineVat) w.text(docLabel(lang, "vat_col"), col.vat, w.y, { size: 7.5, bold: true, color: brand.accent, align: "right" });
       w.text(t(lang, "total"), col.total, w.y, { size: 7.5, bold: true, color: brand.accent, align: "right" });
     }
     w.y += 18;
@@ -245,6 +276,13 @@ export async function renderDocumentPdf(ctx: Ctx, doc: DocumentRow): Promise<Uin
     if (showPrices) {
       w.text(formatDecimal(p.unit_price, 4, 2), col.price, y, { size: 9, align: "right" });
       if (p.discount_percent) w.text(`${formatDecimal(p.discount_percent, 2)}%`, col.disc, y, { size: 9, align: "right" });
+      if (showLineVat) {
+        w.text(`${formatDecimal(p.tax_rate, 1, 1)}%`, col.vat, y, {
+          size: 8.5,
+          align: "right",
+          color: p.is_optional ? COLORS.muted : COLORS.text,
+        });
+      }
       w.text(p.is_optional ? `(${formatAmount(line?.total ?? 0)})` : formatAmount(line?.total ?? 0), col.total, y, {
         size: 9,
         align: "right",
@@ -259,10 +297,10 @@ export async function renderDocumentPdf(ctx: Ctx, doc: DocumentRow): Promise<Uin
   // --------------------------------------------------------------- totals
   if (showPrices) {
     const rows: [string, number, boolean?][] = [];
-    const vatLines = calc.vat.filter((b) => b.rate > 0 && doc.vat_mode !== "none");
+    const vatLines = doc.vat_mode === "none" ? [] : calc.vat.filter((b) => b.rate > 0 || b.base !== 0);
     if (doc.vat_mode === "excl") {
       rows.push([t(lang, "net_total"), calc.totalNet]);
-      for (const b of vatLines) rows.push([`${t(lang, "vat_on", { rate: formatDecimal(b.rate, 1) })} ${formatAmount(b.base)}`, b.vat]);
+      for (const b of vatLines) rows.push([`${t(lang, "vat_on", { rate: formatDecimal(b.rate, 1, 1) })} ${formatAmount(b.base)}`, b.vat]);
     }
     if (calc.rounding) rows.push([t(lang, "rounding"), calc.rounding]);
     w.ensure(rows.length * 13 + 40);
@@ -279,9 +317,16 @@ export async function renderDocumentPdf(ctx: Ctx, doc: DocumentRow): Promise<Uin
     w.y += 22;
     if (doc.vat_mode === "incl") {
       for (const b of vatLines) {
-        w.text(`${t(lang, "vat_incl", { rate: formatDecimal(b.rate, 1) })}: ${formatAmount(b.vat)}`, right, w.y, { size: 7.5, color: COLORS.muted, align: "right" });
+        const vatLabel =
+          b.rate > 0
+            ? `${t(lang, "vat_incl", { rate: formatDecimal(b.rate, 1, 1) })}: ${formatAmount(b.vat)}`
+            : `${t(lang, "vat_on", { rate: formatDecimal(0, 1, 1) })} ${formatAmount(b.base)}: ${formatAmount(0)}`;
+        w.text(vatLabel, right, w.y, { size: 7.5, color: COLORS.muted, align: "right" });
         w.y += 10;
       }
+    } else if (doc.vat_mode === "none") {
+      w.text(docLabel(lang, "not_vat_subject"), right, w.y, { size: 7.5, color: COLORS.muted, align: "right" });
+      w.y += 10;
     }
     if ((doc.kind === "invoice" || doc.kind === "credit_note") && doc.amount_paid > 0) {
       w.text(t(lang, "paid"), labelX, w.y, { size: 9, color: COLORS.muted });
@@ -304,7 +349,7 @@ export async function renderDocumentPdf(ctx: Ctx, doc: DocumentRow): Promise<Uin
   if (doc.kind === "invoice" && !["cancelled", "paid", "written_off"].includes(doc.status)) {
     const amount = doc.status === "draft" ? calc.total : doc.amount_open;
     const data = await qrData(ctx, doc, amount, company, contact);
-    if (data) {
+    if (data && validateQrBill(data).length === 0) {
       w.onNewPage = undefined;
       if (w.y > A4.height - QR_SLIP_HEIGHT - 8 * MM) w.addPage();
       drawQrBill(w, data, lang);
@@ -369,7 +414,7 @@ export async function renderReminderPdf(ctx: Ctx, reminder: ReminderRow, doc: Do
   if (reminder.footer) w.y += 10 + w.paragraph(reminder.footer, left, w.y + 10, w.contentWidth, { size: 9 });
 
   const data = await qrData(ctx, { ...doc }, due, company, contact);
-  if (data) {
+  if (data && validateQrBill(data).length === 0) {
     if (w.y > A4.height - QR_SLIP_HEIGHT - 8 * MM) w.addPage();
     drawQrBill(w, data, lang);
   }

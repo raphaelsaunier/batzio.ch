@@ -25,11 +25,25 @@ export interface QrBillData {
 
 export type QrReferenceType = "QRR" | "SCOR" | "NON";
 
-const clip = (v: string | null | undefined, max: number) =>
-  (v ?? "")
+/**
+ * Normalizes and sanitizes text to the SIX Swiss Payment Standards (SPS) Latin
+ * character set (U+0020–U+007E, U+00A0–U+00FF, plus € Š š Ž ž Œ œ Ÿ Ș ș Ț ț),
+ * collapses whitespace, and trims to `max` characters.
+ */
+export function sanitizeSpsText(v: string | null | undefined, max: number): string {
+  return (v ?? "")
+    .normalize("NFC")
+    .replace(/[–—]/g, "-")
+    .replace(/[’‘]/g, "'")
+    .replace(/[“”]/g, '"')
     .replace(/[\r\n]+/g, " ")
+    .replace(/[^\u0020-\u007E\u00A0-\u00FF€ŠšŽžŒœŸȘșȚț]/g, "")
+    .replace(/\s+/g, " ")
     .trim()
     .slice(0, max);
+}
+
+const clip = (v: string | null | undefined, max: number) => sanitizeSpsText(v, max);
 
 export function referenceType(data: Pick<QrBillData, "iban" | "reference">): QrReferenceType {
   const ref = (data.reference ?? "").replace(/\s+/g, "");
