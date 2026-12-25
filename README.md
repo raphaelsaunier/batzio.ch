@@ -260,7 +260,8 @@ flowchart LR
 
 <br />
 
-* **One database per company:** `packages/server/src/config/tenant-databases.ts` declares a pool of D1 slots (`TENANT_DB_001…`). Creating a company claims the next free slot, runs lazy transactional migrations (`packages/server/src/db/migrate.ts`), and seeds the KMU chart of accounts and master data. Grow the pool with `pnpm db:slots add 20`. If exhausted and `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_D1_TOKEN` are set, Batzio creates and queries databases via the D1 HTTP API (`packages/server/src/db/d1-http.ts`).
+* **One database per company:** `packages/server/src/config/tenant-databases.ts` declares a pool of D1 slots (`TENANT_DB_001…`). Creating a company claims the next free slot, brings it to the current schema, and seeds the KMU chart of accounts and master data. Grow the pool with `pnpm db:slots add 20`. If exhausted and `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_D1_TOKEN` are set, Batzio creates and queries databases via the D1 HTTP API (`packages/server/src/db/d1-http.ts`).
+* **Schema upgrades:** every database records the numbered steps it has taken (`_migrations`). Opening a company runs the missing ones, each in one transaction, so a step that fails changes nothing; the on-device apps upgrade the same way. See [Changing the schema](#changing-the-schema).
 * **Conventions:** Money is stored as integer minor units (Rappen); APIs and forms use decimal major units. Pure document calculations (`packages/core/src/calc/documents.ts`) are shared across server, browser, PDF, and native live totals (`POST /api/v1/app/documents/totals`).
 * **Local-first web & offline:** `apps/web/lib/local/store.ts` keeps one TanStack DB collection per company/module (up to 2,000 rows persisted in IndexedDB). Hover/focus prefetching (`components/local/keyboard.tsx`) and stripped RSC payloads (`x-batzio-navigation`, ~20–40 KB) keep transitions around 10–30 ms. `public/sw.js` caches assets cache-first and pages network-first (3 s timeout). Press `?` anywhere for keyboard shortcuts.
 * **On-device engine (no server):** `packages/local` bundles the engine into `packages/local/bundle/batzio-local.js`. Each native host bridges SQLite + file storage synchronously (`packages/local/src/host-api.ts`): JavaScriptCore + SQLite C API on Apple, hidden WebView + `androidx.sqlite` on Android, and ClearScript V8 + SQLitePCLRaw on Windows. Apps talk to it at `https://device.batzio.local` with zero network traffic.
@@ -415,11 +416,24 @@ packages/
 
 ### Adding an entity
 
-1. Add the table in a new migration in `packages/server/src/db/migrations/tenant.ts`.
+1. Add the table in a new migration in `packages/server/src/db/migrations/tenant.ts` (see below).
 2. Describe it with `defineResource` in `packages/server/src/resources/defs/` and register it in `packages/server/src/resources/registry.ts`.
 3. Run `pnpm gen && pnpm test` — the schema test checks every field against the table.
 
 Lists, forms, detail screens (web + native apps), REST endpoints, OpenAPI schema, MCP access, XLSX export, and audit trail follow automatically.
+
+### Changing the schema
+
+Companies are upgraded by the first request after a deploy, or when an operator opens `/admin`: it works through companies nobody has used since, ten per visit, and marks those whose database can't be opened, with the reason.
+
+1. Append a step with the next number to `packages/server/src/db/migrations/tenant.ts` (or `control.ts`). Never edit a released one, because databases that already took it won't run it again. Add its checksum to `packages/server/tests/migrations.test.ts`, which also upgrades demo companies left by earlier versions and compares their books before and after.
+2. Only add at first. The web and API Workers deploy one after the other, so the old code meets the new schema for a while: give new columns a default, and drop or rename in a later release.
+3. Run `pnpm gen && pnpm test`. The on-device apps carry the same steps in their bundle.
+4. When a release changes existing data, note the time before you deploy. [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/) takes a database back to any minute of the last 30 days (7 on the free plan). Changes made since then are lost, and you need to deploy the earlier code first, or the next request upgrades the database again:
+
+```bash
+cf d1 time-travel restore <database-id> --timestamp 2027-01-31T08:00:00Z
+```
 
 </details>
 

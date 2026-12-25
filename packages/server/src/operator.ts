@@ -3,6 +3,8 @@ import type { TenantRow, UserRow } from "./control";
 import { isDemoAccount } from "./demo";
 import { freeSlotCount, openTenantDb, tenantSlotBindings, type DbEnv } from "./db/connections";
 import type { Db } from "./db/db";
+import { latestMigrationId } from "./db/migrate";
+import { tenantMigrations } from "./db/migrations/tenant";
 import { AppError } from "./errors";
 import { later } from "./usage";
 
@@ -34,6 +36,8 @@ export interface TenantStats {
   db_bytes: number | null;
   /** When someone last changed something. */
   last_change: string | null;
+  /** The last upgrade the database took; missing on counts from before this was kept. */
+  schema?: number;
   /** Why the company's database could not be opened, for operators to act on. */
   error?: string;
 }
@@ -59,6 +63,9 @@ export interface TenantOverview {
 const PERIOD_DAYS = 30;
 /** Counts older than this are read again when someone looks. */
 const STATS_MAX_AGE_MS = 6 * 3_600_000;
+
+/** Whether a company's database still waits for an upgrade. Opening it is all it takes. */
+export const isOutdated = (t: Pick<TenantOverview, "stats">) => (t.stats?.schema ?? 0) < latestMigrationId(tenantMigrations);
 
 const OVERVIEW_SQL = `
   SELECT t.id, t.slug, t.name, t.status, t.created_at, o.name AS owner_name, o.email AS owner_email,
@@ -91,6 +98,8 @@ export interface InstallationOverview {
   /** Used within the last 30 days. */
   active: number;
   suspended: number;
+  /** Databases that are not on the current version yet, those that cannot be opened aside. */
+  outdated: number;
   users: number;
   /** Databases left for new companies; null when they are created on demand. */
   freeSlots: number | null;
@@ -130,6 +139,7 @@ export async function installationOverview(env: DbEnv, control: Db, tenants: Ten
     companies: tenants.length,
     active: tenants.filter((t) => t.last_day && t.last_day > since).length,
     suspended: tenants.filter((t) => t.status === "suspended").length,
+    outdated: tenants.filter((t) => isOutdated(t) && !t.stats?.error).length,
     users: users ?? 0,
     freeSlots: env.CLOUDFLARE_ACCOUNT_ID && env.CLOUDFLARE_D1_TOKEN ? null : free,
     slots: tenantSlotBindings(env).length,
@@ -174,17 +184,24 @@ async function countTenant(env: DbEnv, control: Db, tenant: TenantRow): Promise<
             (SELECT COUNT(*) FROM employees WHERE is_active = 1) AS employees,
             (SELECT COUNT(*) FROM files) AS files,
             (SELECT COALESCE(SUM(size), 0) FROM files) AS file_bytes,
-            (SELECT at FROM audit_log ORDER BY id DESC LIMIT 1) AS last_change`,
+            (SELECT at FROM audit_log ORDER BY id DESC LIMIT 1) AS last_change,
+            (SELECT MAX(id) FROM _migrations) AS schema`,
   );
   const stats: TenantStats = { ...counted!, db_bytes: await db.size() };
   await saveStats(control, tenant.id, stats);
   return stats;
 }
 
-/** Reads old counts again in the background, a few companies at a time; the next look shows them. */
+/**
+ * Reads old counts again in the background, a few companies at a time; the next
+ * look shows them. Counting opens the database, which upgrades it, so companies
+ * nobody has used since the last deploy get there too; they come first.
+ */
 export function refreshStaleStats(env: DbEnv, control: Db, tenants: TenantOverview[], max = 10): number {
   const limit = new Date(Date.now() - STATS_MAX_AGE_MS).toISOString();
-  const stale = tenants.filter((t) => !t.stats_at || t.stats_at < limit).sort((a, b) => (a.stats_at ?? "").localeCompare(b.stats_at ?? ""));
+  const stale = tenants
+    .filter((t) => !t.stats_at || t.stats_at < limit || (isOutdated(t) && !t.stats?.error))
+    .sort((a, b) => Number(isOutdated(b)) - Number(isOutdated(a)) || (a.stats_at ?? "").localeCompare(b.stats_at ?? ""));
   if (stale.length) {
     later(async () => {
       for (const t of stale.slice(0, max)) {
@@ -223,8 +240,8 @@ export interface OperatorLogRow {
 export async function tenantDetail(env: DbEnv, control: Db, id: string): Promise<TenantDetail | null> {
   const tenant = await control.first<TenantRow>("SELECT * FROM tenants WHERE id = ?", id);
   if (!tenant) return null;
-  const known = await control.value<string>("SELECT taken_at FROM tenant_stats WHERE tenant_id = ?", id);
-  if (!known || known < new Date(Date.now() - STATS_MAX_AGE_MS).toISOString()) {
+  const known = await control.first<{ stats: string; taken_at: string }>("SELECT stats, taken_at FROM tenant_stats WHERE tenant_id = ?", id);
+  if (!known || known.taken_at < new Date(Date.now() - STATS_MAX_AGE_MS).toISOString() || isOutdated({ stats: JSON.parse(known.stats) })) {
     await refreshTenantStats(env, control, tenant);
   }
   const since = addDays(today(), -PERIOD_DAYS);

@@ -6,7 +6,7 @@ import type { D1LikeDatabase, D1LikePreparedStatement, D1LikeResult } from "./ty
  * Used for tenants whose database is not bound to the Worker (for example when
  * the binding pool is exhausted). Slower than a binding and subject to API rate
  * limits, so tenants served this way should be moved to a binding slot on the
- * next deploy. Batches are executed sequentially and are NOT transactional.
+ * next deploy. A batch goes out as one call, which D1 runs as one transaction.
  */
 export interface D1HttpOptions {
   accountId: string;
@@ -21,6 +21,11 @@ interface ApiQueryResult {
   meta?: { last_row_id?: number; changes?: number };
 }
 
+interface ApiStatement {
+  sql: string;
+  params: unknown[];
+}
+
 interface ApiResponse {
   success: boolean;
   errors?: { message: string }[];
@@ -32,7 +37,7 @@ const API = "https://api.cloudflare.com/client/v4";
 export class D1HttpDatabase implements D1LikeDatabase {
   constructor(private readonly options: D1HttpOptions) {}
 
-  async query(sql: string, params: unknown[]): Promise<ApiQueryResult> {
+  private async send(payload: ApiStatement | { batch: ApiStatement[] }): Promise<ApiQueryResult[]> {
     const doFetch = this.options.fetch ?? fetch;
     const res = await doFetch(
       `${API}/accounts/${this.options.accountId}/d1/database/${this.options.databaseId}/query`,
@@ -42,7 +47,7 @@ export class D1HttpDatabase implements D1LikeDatabase {
           Authorization: `Bearer ${this.options.token}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ sql, params }),
+        body: JSON.stringify(payload),
       },
     );
     const body = (await res.json()) as ApiResponse;
@@ -50,7 +55,11 @@ export class D1HttpDatabase implements D1LikeDatabase {
       const message = body.errors?.map((e) => e.message).join("; ") || res.statusText;
       throw new Error(`D1 HTTP query failed: ${message}`);
     }
-    return body.result?.[0] ?? { results: [] };
+    return body.result ?? [];
+  }
+
+  async query(sql: string, params: unknown[]): Promise<ApiQueryResult> {
+    return (await this.send({ sql, params }))[0] ?? { results: [] };
   }
 
   prepare(sql: string): D1LikePreparedStatement {
@@ -58,9 +67,10 @@ export class D1HttpDatabase implements D1LikeDatabase {
   }
 
   async batch(statements: D1LikePreparedStatement[]): Promise<D1LikeResult[]> {
-    const out: D1LikeResult[] = [];
-    for (const stmt of statements) out.push(await stmt.run());
-    return out;
+    if (!statements.length) return [];
+    const results = await this.send({ batch: statements.map((s) => (s as D1HttpStatement).payload) });
+    if (results.length !== statements.length) throw new Error(`D1 HTTP batch answered ${results.length} of ${statements.length} statements.`);
+    return results.map((r) => ({ results: r.results, success: true, meta: r.meta }));
   }
 }
 
@@ -70,6 +80,10 @@ class D1HttpStatement implements D1LikePreparedStatement {
     private readonly sql: string,
     private readonly params: unknown[],
   ) {}
+
+  get payload(): ApiStatement {
+    return { sql: this.sql, params: this.params };
+  }
 
   bind(...values: unknown[]): D1LikePreparedStatement {
     return new D1HttpStatement(this.db, this.sql, values);

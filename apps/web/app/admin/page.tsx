@@ -26,7 +26,11 @@ export default async function AdminPage() {
           <Stat label={t("Companies")} value={formatDecimal(overview.companies)} hint={overview.suspended ? t("{n} paused", { n: overview.suspended }) : undefined} />
           <Stat label={t("Active in the last 30 days")} value={formatDecimal(overview.active)} />
           <Stat label={t("People")} value={formatDecimal(overview.users)} />
-          <Stat label={t("Stored data")} value={formatBytes(overview.bytes)} />
+          <Stat
+            label={t("Stored data")}
+            value={formatBytes(overview.bytes)}
+            hint={overview.outdated ? t("Database upgrades under way: {n}", { n: overview.outdated }) : undefined}
+          />
           <Stat
             label={t("Free databases")}
             value={overview.freeSlots === null ? "∞" : formatDecimal(overview.freeSlots)}

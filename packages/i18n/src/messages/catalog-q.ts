@@ -81,6 +81,8 @@ export const ROWS: CatalogRow[] = [
   ["Counted {when}", "Gezählt am {when}", "Compté le {when}", "Conteggio del {when}"],
   ["Created on demand", "Werden bei Bedarf erstellt", "Créées à la demande", "Create su richiesta"],
   ["Database", "Datenbank", "Base de données", "Database"],
+  ["Database upgrades under way: {n}", "Laufende Datenbank-Aktualisierungen: {n}", "Mises à niveau de bases en cours : {n}", "Aggiornamenti di database in corso: {n}"],
+  ["Database version", "Datenbankversion", "Version de la base de données", "Versione del database"],
   ["Free databases", "Freie Datenbanken", "Bases de données libres", "Database liberi"],
   ["Its people, API keys, apps and inbox work again right away.", "Personen, API-Schlüssel, Apps und Posteingang funktionieren sofort wieder.", "Les personnes, clés API, applications et la boîte de réception refonctionnent aussitôt.", "Persone, chiavi API, app e posta in arrivo funzionano di nuovo subito."],
   ["Last change", "Letzte Änderung", "Dernière modification", "Ultima modifica"],

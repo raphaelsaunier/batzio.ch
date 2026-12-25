@@ -46,6 +46,7 @@ export default async function AdminTenantPage({ params }: { params: Promise<{ id
     [t("Last used"), o.last_day ? formatDate(o.last_day) : t("Never")],
     [t("Last change"), s?.last_change ? formatDateTime(s.last_change) : "–"],
     [t("Database"), `${detail.database}${s?.db_bytes ? ` · ${formatBytes(s.db_bytes)}` : ""}`],
+    [t("Database version"), s?.schema ? formatDecimal(s.schema) : "–"],
     [t("API keys"), formatDecimal(detail.api_keys)],
     [t("Connected apps"), formatDecimal(detail.connected_apps)],
     [t("Open invitations"), formatDecimal(detail.open_invitations)],

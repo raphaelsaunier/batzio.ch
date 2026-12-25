@@ -2,8 +2,10 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { createApiKey, createSession, createUser, findUserByEmail, listMemberships, listPausedCompanies, type UserRow } from "../src/control";
 import { Db } from "../src/db/db";
 import { openControlDb } from "../src/db/connections";
+import { latestMigrationId } from "../src/db/migrate";
+import { tenantMigrations } from "../src/db/migrations/tenant";
 import { handleApiRequest } from "../src/http";
-import { installationOverview, isOperator, listTenantOverviews, operatorLog, setTenantStatus, tenantDetail } from "../src/operator";
+import { installationOverview, isOperator, listTenantOverviews, operatorLog, refreshStaleStats, setTenantStatus, tenantDetail } from "../src/operator";
 import { signUp } from "../src/tenants";
 import { flushUsage, recordUsage } from "../src/usage";
 import { MemoryBucket } from "./helpers/memory-bucket";
@@ -17,7 +19,7 @@ const account = (name: string) => ({ name, email: `${name.toLowerCase()}@example
 
 beforeAll(async () => {
   for (const key of Object.keys(env)) delete env[key];
-  Object.assign(env, { DB: new SqliteD1(), TENANT_DB_001: new SqliteD1(), TENANT_DB_002: new SqliteD1(), TENANT_DB_003: new SqliteD1(), TENANT_DB_004: new SqliteD1(), FILES: new MemoryBucket() });
+  Object.assign(env, { DB: new SqliteD1(), TENANT_DB_001: new SqliteD1(), TENANT_DB_002: new SqliteD1(), TENANT_DB_003: new SqliteD1(), TENANT_DB_004: new SqliteD1(), TENANT_DB_005: new SqliteD1(), FILES: new MemoryBucket() });
   control = await openControlDb(env as never);
   await createUser(control, { name: "Operator", email: "op@example.com", password: "a long password", locale: "en" });
   await control.run("UPDATE users SET is_superadmin = 1 WHERE email = 'op@example.com'");
@@ -49,7 +51,7 @@ describe("operators", () => {
     expect(list.find((t) => t.id === tenant.id)).toMatchObject({ requests: 3, agent_replies: 1, agent_tokens: 1500, mails: 2, members: 1, owner_email: "berta@example.com" });
     expect(list.find((t) => t.id === other.tenant.id)).toMatchObject({ requests: 0, last_day: "2020-01-01" });
     const overview = await installationOverview(env as never, control, list);
-    expect(overview).toMatchObject({ companies: 3, active: 1, suspended: 0, users: 4, freeSlots: 1, slots: 4 });
+    expect(overview).toMatchObject({ companies: 3, active: 1, suspended: 0, users: 4, freeSlots: 2, slots: 5 });
     expect(overview.requests).toHaveLength(30);
     expect(overview.requests.at(-1)?.value).toBe(3);
 
@@ -62,6 +64,23 @@ describe("operators", () => {
     expect(detail.members).toHaveLength(1);
     expect(JSON.stringify(detail)).not.toMatch(/password|key_hash|token_hash/);
     expect(await tenantDetail(env as never, control, "missing")).toBeNull();
+  });
+
+  it("bring companies nobody has opened since a deploy to the current version", async () => {
+    const { tenant } = await signUp(env as never, control, { ...account("Emil"), company: company("Schlafend AG") });
+    const latest = latestMigrationId(tenantMigrations);
+    const find = async () => (await listTenantOverviews(control)).find((t) => t.id === tenant.id)!;
+    await tenantDetail(env as never, control, tenant.id);
+    expect((await find()).stats?.schema).toBe(latest);
+
+    // As if counted just now, by the version before.
+    await control.run("UPDATE tenant_stats SET stats = json_set(stats, '$.schema', ?), taken_at = ? WHERE tenant_id = ?", latest - 1, new Date().toISOString(), tenant.id);
+    const before = await find();
+    expect((await installationOverview(env as never, control, [before])).outdated).toBe(1);
+    expect(refreshStaleStats(env as never, control, [before])).toBe(1);
+    await expect.poll(async () => (await find()).stats?.schema).toBe(latest);
+    expect((await installationOverview(env as never, control, [await find()])).outdated).toBe(0);
+    expect(refreshStaleStats(env as never, control, [await find()])).toBe(0);
   });
 
   it("can pause a company: nobody and nothing gets in until it is opened again", async () => {
