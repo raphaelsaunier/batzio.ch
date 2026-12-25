@@ -39,7 +39,7 @@ export default async function UsersPage({ params }: { params: Promise<{ tenant: 
         )}
         <Card className="overflow-hidden py-0">
           <Table>
-            <TableHeader className="bg-muted/50">
+            <TableHeader>
               <TableRow>
                 <TableHead>{t("Name")}</TableHead>
                 <TableHead>{t("Email")}</TableHead>
@@ -86,7 +86,7 @@ export default async function UsersPage({ params }: { params: Promise<{ tenant: 
           <CardContent className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="text-left text-xs text-muted-foreground uppercase">
+                <tr className="text-left text-[0.8125rem] text-muted-foreground">
                   <th className="py-2 pr-4 font-semibold">{t("Area")}</th>
                   {ROLES.map((r) => (
                     <th key={r} className="px-2 py-2 font-semibold">
@@ -103,7 +103,7 @@ export default async function UsersPage({ params }: { params: Promise<{ tenant: 
                       const level = ROLE_PERMISSIONS[r][a];
                       return (
                         <td key={r} className="px-2 py-1.5">
-                          <Badge variant="outline" className={level === "write" ? "border-success/30 bg-success/10 text-success" : level === "read" ? "border-info/30 bg-info/10 text-info" : "text-muted-foreground"}>
+                          <Badge variant="outline" className={level === "write" ? "border-transparent bg-success-soft text-success" : level === "read" ? "border-transparent bg-info-soft text-info" : "text-muted-foreground"}>
                             {level === "none" ? "—" : level === "write" ? t("read & write") : t("read")}
                           </Badge>
                         </td>

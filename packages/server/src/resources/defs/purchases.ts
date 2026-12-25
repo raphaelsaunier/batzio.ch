@@ -178,7 +178,7 @@ export const purchaseResources: ResourceDef[] = [
       },
       {
         name: "cancel",
-        label: "Cancel",
+        label: "Cancel bill",
         description: "Cancels the bill and reverses its booking.",
         icon: "Ban",
         variant: "destructive",
@@ -246,7 +246,7 @@ export const purchaseResources: ResourceDef[] = [
       },
       {
         name: "cancel",
-        label: "Cancel",
+        label: "Cancel payment",
         description: "Cancels the payment and reverses its booking if paid.",
         icon: "Ban",
         variant: "destructive",

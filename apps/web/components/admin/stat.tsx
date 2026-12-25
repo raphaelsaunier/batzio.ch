@@ -7,7 +7,7 @@ export function StatGrid({ children }: { children: React.ReactNode }) {
 
 export function Stat({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: "warning" }) {
   return (
-    <div className={cn("flex flex-col gap-1 rounded-xl border bg-card p-4 shadow-xs", tone === "warning" && "border-warning/50 bg-warning/10")}>
+    <div className={cn("flex flex-col gap-1 rounded-2xl bg-card p-4", tone === "warning" && "bg-warning-soft")}>
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd className="num text-2xl font-semibold tracking-tight">{value}</dd>
       {hint && (

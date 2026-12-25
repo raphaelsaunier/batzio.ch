@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "license": "AGPL-3.0-only",
-  "description": "Batzio design tokens (metallic blue, neumorphic surfaces) and their generated CSS, SwiftUI, Compose and WinUI forms.",
+  "description": "Batzio design tokens (steel blue; surfaces and fonts belong to each platform) and their generated CSS, SwiftUI, Compose and WinUI forms.",
   "type": "module",
   "exports": {
     "./tokens.css": "./generated/tokens.css",

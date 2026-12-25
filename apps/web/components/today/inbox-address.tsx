@@ -9,7 +9,7 @@ export function InboxAddress({ address }: { address: string }) {
   const t = useT();
   const [copied, setCopied] = useState(false);
   return (
-    <div className="bg-background/60 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-dashed px-3 py-2 text-sm">
+    <div className="bg-secondary flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg px-4 py-2.5 text-sm">
       <Mail className="text-primary size-4" />
       <span className="text-muted-foreground">{t("Forward bills and receipts to")}</span>
       <code className="font-mono text-xs font-semibold break-all">{address}</code>

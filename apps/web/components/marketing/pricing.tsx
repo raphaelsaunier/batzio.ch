@@ -17,7 +17,7 @@ export async function PricingSummary() {
       <h2 id="pricing" className="sr-only">
         {t("Pricing")}
       </h2>
-      <dl className="neu-card grid divide-y overflow-hidden text-left sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+      <dl className="panel grid divide-y overflow-hidden text-left sm:grid-cols-3 sm:divide-x sm:divide-y-0">
         {cells.map((c) => (
           <div key={c.label} className="flex flex-col gap-1 p-5">
             <dt className="text-muted-foreground text-sm">{c.label}</dt>
@@ -53,7 +53,7 @@ export async function PricingPlans() {
     <div className="space-y-6">
       <div className="grid gap-5 lg:grid-cols-3">
         {plans.map((p) => (
-          <div key={p.name} className={cn("neu-card flex flex-col p-6", p.featured && "ring-primary/40 ring-2")}>
+          <div key={p.name} className={cn("panel flex flex-col p-6", p.featured && "ring-primary/40 ring-2")}>
             <h3 className="font-display text-lg font-semibold">{p.name}</h3>
             <p className="mt-4 flex items-baseline gap-1.5">
               <span className="text-muted-foreground text-sm font-semibold">CHF</span>
@@ -72,17 +72,17 @@ export async function PricingPlans() {
             </ul>
           </div>
         ))}
-        <div className="bg-metal flex flex-col rounded-3xl p-6 text-white">
+        <div className="bg-hero text-hero-foreground flex flex-col rounded-2xl p-6">
           <h3 className="font-display text-lg font-semibold">{t("Free, forever")}</h3>
           <ul className="mt-4 space-y-4">
             {free.map((f) => (
               <li key={f.title} className="flex gap-3">
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-white/15">
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-hero-fill">
                   <f.icon className="size-4" />
                 </span>
                 <div>
                   <p className="font-semibold">{f.title}</p>
-                  <p className="text-sm leading-6 text-white/80">{f.text}</p>
+                  <p className="text-sm leading-6 text-hero-muted">{f.text}</p>
                 </div>
               </li>
             ))}

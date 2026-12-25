@@ -96,6 +96,11 @@
    "material": "DateRange",
    "fluent": "E787"
   },
+  "Check": {
+   "sf": "checkmark",
+   "material": "Check",
+   "fluent": "E73E"
+  },
   "CheckCheck": {
    "sf": "checkmark.circle",
    "material": "DoneAll",
@@ -121,10 +126,25 @@
    "material": "ContentCopy",
    "fluent": "E8C8"
   },
+  "CreditCard": {
+   "sf": "creditcard",
+   "material": "CreditCard",
+   "fluent": "E8C7"
+  },
+  "Eye": {
+   "sf": "eye",
+   "material": "Visibility",
+   "fluent": "E890"
+  },
   "EyeOff": {
    "sf": "eye.slash",
    "material": "VisibilityOff",
    "fluent": "ED1A"
+  },
+  "Factory": {
+   "sf": "building.2",
+   "material": "Factory",
+   "fluent": "E821"
   },
   "FileInput": {
    "sf": "doc.badge.arrow.up",
@@ -171,13 +191,18 @@
    "material": "Public",
    "fluent": "E774"
   },
+  "GraduationCap": {
+   "sf": "graduationcap",
+   "material": "School",
+   "fluent": "E7BE"
+  },
   "Hammer": {
    "sf": "hammer",
    "material": "Construction",
    "fluent": "E90F"
   },
   "HandCoins": {
-   "sf": "hand.raised.circle",
+   "sf": "francsign.circle",
    "material": "Paid",
    "fluent": "E8C7"
   },
@@ -241,10 +266,20 @@
    "material": "Place",
    "fluent": "E707"
   },
+  "Merge": {
+   "sf": "arrow.triangle.merge",
+   "material": "CallMerge",
+   "fluent": "E8AB"
+  },
   "MessageSquare": {
    "sf": "bubble.left",
    "material": "Chat",
    "fluent": "E8BD"
+  },
+  "MessageSquareQuote": {
+   "sf": "quote.bubble",
+   "material": "FormatQuote",
+   "fluent": "E90A"
   },
   "Network": {
    "sf": "point.3.connected.trianglepath.dotted",
@@ -311,6 +346,11 @@
    "material": "TableRows",
    "fluent": "E8FD"
   },
+  "Ruler": {
+   "sf": "ruler",
+   "material": "Straighten",
+   "fluent": "ED5E"
+  },
   "Scale": {
    "sf": "scalemass",
    "material": "Balance",
@@ -360,6 +400,11 @@
    "sf": "sun.max",
    "material": "WbSunny",
    "fluent": "E706"
+  },
+  "Tags": {
+   "sf": "tag",
+   "material": "LocalOffer",
+   "fluent": "E8EC"
   },
   "ThumbsDown": {
    "sf": "hand.thumbsdown",

@@ -1,17 +1,18 @@
 "use client";
 
-import { Area, AreaChart, ReferenceLine, ResponsiveContainer, Tooltip, YAxis } from "recharts";
+import { Area, AreaChart, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { CountUp } from "@/components/fun/count-up";
 import { Term } from "@/components/i18n/term";
-import { formatAmount, formatDate } from "@batzio/core/format";
-import { useT } from "@batzio/i18n/react";
+import { formatAmount, formatDate, today } from "@batzio/core/format";
+import { intlLocale } from "@batzio/i18n";
+import { useLocale, useT } from "@batzio/i18n/react";
 import type { MoneyWeather as Weather } from "@batzio/server/nudges";
-import { cn } from "@/lib/utils";
 
-const ICON = { sunny: "☀️", cloudy: "⛅", rainy: "🌧️" } as const;
-
-export function MoneyWeather({ weather, className }: { weather: Weather; className?: string }) {
+/** Cash today in large figures, and where it is heading over the next eight weeks. */
+export function MoneyWeather({ weather }: { weather: Weather }) {
   const t = useT();
+  const locale = useLocale();
+  const day = (iso: string, month: "long" | "short") => new Intl.DateTimeFormat(intlLocale(locale), { day: "numeric", month, timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
   const forecast =
     weather.mood === "rainy"
       ? t("Rain ahead: cash could dip to CHF {amount} around {date}.", { amount: formatAmount(weather.low.balance), date: formatDate(weather.low.week) })
@@ -19,56 +20,67 @@ export function MoneyWeather({ weather, className }: { weather: Weather; classNa
         ? t("Cloudy: more is going out than coming in over the next 8 weeks.")
         : t("Sunny: you’re covered for the next 8 weeks.");
   const data = weather.weeks.map((w) => ({ week: w.week, balance: w.balance / 100 }));
+  const balances = data.map((d) => d.balance);
+  const span = Math.max(...balances) - Math.min(...balances) || Math.abs(balances[0]) || 1;
+  // The lowest week gets a mark, unless that is today: its figure is already the headline.
+  const low = data.findIndex((d) => d.week === weather.low.week);
   return (
-    <div className={cn("bg-card relative overflow-hidden rounded-2xl border p-5 shadow-xs", className)}>
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-muted-foreground text-xs font-medium tracking-wide uppercase">
-            <Term id="liquidity">{t("Money weather")}</Term>
-          </p>
-          <p className="font-display num mt-1 text-3xl font-bold tracking-tight">
-            <CountUp cents={weather.cash} prefix="CHF " />
-          </p>
+    <section className="bg-hero text-hero-foreground @container overflow-hidden rounded-2xl">
+      <div className="grid @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+        <div className="flex flex-col justify-between gap-5 p-6 @3xl:p-8">
+          <div>
+            <h2 className="font-sans text-base font-normal tracking-normal">
+              <Term id="liquidity">{t("Cash on {date}", { date: day(today(), "long") })}</Term>
+            </h2>
+            <p className="font-display text-[clamp(2.5rem,13cqw,4.5rem)] leading-[1.1] font-semibold tracking-[-0.015em] whitespace-nowrap">
+              <CountUp cents={weather.cash} />
+            </p>
+          </div>
+          <div className="space-y-1.5">
+            <p className="max-w-sm text-[1.0625rem] leading-snug">{forecast}</p>
+            <p className="text-hero-muted num text-sm">
+              {t("next 8 weeks")}: +{formatAmount(weather.incoming)} {t("in")}, −{formatAmount(weather.outgoing)} {t("out")}
+            </p>
+          </div>
         </div>
-        <span className="text-4xl leading-none" aria-hidden>
-          {ICON[weather.mood]}
-        </span>
+        <div className="h-36 min-w-0 @3xl:h-full @3xl:min-h-52">
+          <ResponsiveContainer width="100%" height="100%">
+            <AreaChart data={data} margin={{ top: 24, right: 0, bottom: 0, left: 0 }}>
+              <XAxis dataKey="week" hide />
+              <YAxis hide domain={[Math.min(...balances) - span * 0.55, Math.max(...balances)]} />
+              {weather.low.balance < 0 && <ReferenceLine y={0} stroke="var(--hero-muted)" strokeDasharray="3 3" />}
+              <Tooltip
+                cursor={{ stroke: "var(--hero-line)", strokeOpacity: 0.5 }}
+                content={({ active, payload }) =>
+                  active && payload?.length ? (
+                    <div className="bg-popover text-popover-foreground shadow-float num rounded-md px-2.5 py-1.5 text-xs">
+                      {t("{amount} on {date}", { amount: formatAmount(Math.round(Number(payload[0].value) * 100)), date: day(String(payload[0].payload.week), "short") })}
+                    </div>
+                  ) : null
+                }
+              />
+              <Area type="linear" dataKey="balance" stroke="var(--hero-line)" strokeWidth={3} strokeLinejoin="round" fill="var(--hero-fill)" fillOpacity={1} activeDot={{ r: 5, fill: "#fff", stroke: "var(--hero-line)", strokeWidth: 3 }} isAnimationActive={false} />
+              {low > 0 && (
+                <ReferenceDot
+                  x={data[low].week}
+                  y={data[low].balance}
+                  r={5.5}
+                  fill="#fff"
+                  stroke="var(--hero-line)"
+                  strokeWidth={3}
+                  label={{
+                    value: t("{amount} on {date}", { amount: formatAmount(weather.low.balance).replace(/\.\d\d$/, ""), date: day(weather.low.week, "short") }),
+                    position: low === data.length - 1 ? "left" : "bottom",
+                    offset: 12,
+                    fill: "#fff",
+                    fontSize: 14,
+                  }}
+                />
+              )}
+            </AreaChart>
+          </ResponsiveContainer>
+        </div>
       </div>
-      <p className="text-muted-foreground mt-1 text-sm">{forecast}</p>
-      <div className="mt-3 h-20">
-        <ResponsiveContainer width="100%" height="100%">
-          <AreaChart data={data} margin={{ top: 4, right: 0, bottom: 0, left: 0 }}>
-            <defs>
-              <linearGradient id="weather-fill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="var(--chart-1)" stopOpacity={0.35} />
-                <stop offset="100%" stopColor="var(--chart-1)" stopOpacity={0} />
-              </linearGradient>
-            </defs>
-            <YAxis hide domain={["dataMin - 1000", "dataMax + 1000"]} />
-            {weather.low.balance < 0 && <ReferenceLine y={0} stroke="var(--destructive)" strokeDasharray="3 3" />}
-            <Tooltip
-              cursor={false}
-              content={({ active, payload }) =>
-                active && payload?.length ? (
-                  <div className="bg-popover rounded-md border px-2 py-1 text-xs shadow">
-                    {formatDate(String(payload[0].payload.week))}: CHF {formatAmount(Math.round(Number(payload[0].value) * 100))}
-                  </div>
-                ) : null
-              }
-            />
-            <Area type="monotone" dataKey="balance" stroke="var(--chart-1)" strokeWidth={2} fill="url(#weather-fill)" isAnimationActive={false} />
-          </AreaChart>
-        </ResponsiveContainer>
-      </div>
-      <div className="mt-2 flex justify-between text-xs">
-        <span className="text-success">
-          ↓ {t("in")} CHF {formatAmount(weather.incoming)}
-        </span>
-        <span className="text-muted-foreground">{t("next 8 weeks")}</span>
-        <span className="text-destructive">
-          ↑ {t("out")} CHF {formatAmount(weather.outgoing)}
-        </span>
-      </div>
-    </div>
+    </section>
   );
 }

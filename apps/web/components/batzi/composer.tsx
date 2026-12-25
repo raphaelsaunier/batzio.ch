@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, Loader2, Paperclip, Wand2, X, Zap } from "lucide-react";
+import { ArrowUp, Loader2, Paperclip, Sparkles, X, Zap } from "lucide-react";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "@ui-sdk/react/toast";
 import { planQuickAction, runQuickAction } from "@/app/(app)/[tenant]/agent-actions";
@@ -127,7 +127,7 @@ export function Composer({ className, compact }: { className?: string; compact?:
   return (
     <div className={cn("space-y-2", className)}>
       {plan && (
-        <div className="bg-card animate-in fade-in slide-in-from-bottom-1 rounded-2xl border p-3 shadow-sm">
+        <div className="bg-accent animate-in fade-in slide-in-from-bottom-1 rounded-xl p-4">
           <div className="flex items-start gap-2">
             <Zap className="text-primary mt-0.5 size-4 shrink-0" />
             <div className="min-w-0 flex-1">
@@ -138,7 +138,7 @@ export function Composer({ className, compact }: { className?: string; compact?:
                 </p>
               ))}
               {plan.warnings.map((w, i) => (
-                <p key={i} className="text-warning-foreground mt-1 text-xs text-[color-mix(in_oklch,var(--warning),black_45%)] dark:text-warning">
+                <p key={i} className="text-warning mt-1 text-xs">
                   {m(w)}
                 </p>
               ))}
@@ -173,12 +173,12 @@ export function Composer({ className, compact }: { className?: string; compact?:
           void attach(Array.from(e.dataTransfer.files));
         }}
         className={cn(
-          "bg-card focus-within:ring-primary/30 relative rounded-2xl border shadow-sm transition focus-within:ring-2",
+          "focus-within:ring-ring/50 relative flex flex-wrap items-end rounded-xl p-2 transition-shadow focus-within:ring-3", compact ? "bg-muted" : "bg-card",
           over && "ring-primary ring-2",
         )}
       >
         {files.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 px-3 pt-3">
+          <div className="flex w-full flex-wrap gap-1.5 px-2 pt-1 pb-1.5">
             {files.map((f) => (
               <span key={f.id} className="bg-secondary inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs">
                 {f.name}
@@ -189,6 +189,7 @@ export function Composer({ className, compact }: { className?: string; compact?:
             ))}
           </div>
         )}
+        {!compact && <Sparkles aria-hidden className="text-primary mx-2 my-2.5 size-5 shrink-0 self-start max-sm:hidden" />}
         <textarea
           ref={input}
           rows={1}
@@ -209,22 +210,15 @@ export function Composer({ className, compact }: { className?: string; compact?:
             }
           }}
           placeholder={agent ? t("Tell Batzi anything — or drop a file…") : t("Type a quick sentence: “invoice Muster AG 3h consulting at 180”")}
-          className={cn("placeholder:text-muted-foreground/70 block w-full resize-none bg-transparent px-4 text-[15px] outline-none", compact ? "py-3" : "py-3.5")}
+          className={cn("placeholder:text-muted-foreground block min-w-0 flex-1 resize-none bg-transparent px-2 py-2 text-base leading-6 outline-none")}
         />
-        <div className="flex items-center gap-1 px-2 pb-2">
+        <div className="flex items-center gap-1.5">
           <input ref={picker} type="file" multiple hidden onChange={(e) => void attach(Array.from(e.target.files ?? []))} />
-          <Button type="button" size="icon" variant="ghost" className="size-8 rounded-full" aria-label={t("Attach files")} disabled={!agent || uploading} onClick={() => picker.current?.click()}>
+          <Button type="button" size="icon" variant="ghost" className="size-10" aria-label={t("Attach files")} title={t("Drop or paste files anywhere")} disabled={!agent || uploading} onClick={() => picker.current?.click()}>
             {uploading ? <Loader2 className="animate-spin" /> : <Paperclip />}
           </Button>
-          {!compact && (
-            <span className="text-muted-foreground hidden items-center gap-1 text-[11px] sm:inline-flex">
-              <Wand2 className="size-3" /> {t("Drop or paste files anywhere")}
-            </span>
-          )}
-          <span className="ml-auto hidden text-[11px] sm:inline">
-            <Kbd>⌘J</Kbd>
-          </span>
-          <Button type="button" size="icon" className="bg-metal size-8 rounded-full text-white max-sm:ml-auto" aria-label={t("Send")} disabled={busy || running || uploading || (!text.trim() && !files.length)} onClick={() => void send()}>
+          {!compact && <Kbd className="max-sm:hidden">⌘J</Kbd>}
+          <Button type="button" size="icon" className="size-10" aria-label={t("Send")} disabled={busy || running || uploading || (!text.trim() && !files.length)} onClick={() => void send()}>
             {busy || running ? <Loader2 className="animate-spin" /> : <ArrowUp />}
           </Button>
         </div>
@@ -238,12 +232,12 @@ export function prefill(text: string) {
   window.dispatchEvent(new CustomEvent("batzio:prefill", { detail: text }));
 }
 
-export function ExampleChips() {
+export function ExampleChips({ className }: { className?: string }) {
   const t = useT();
   return (
-    <div className="flex flex-wrap gap-1.5">
+    <div className={cn("flex flex-wrap gap-1.5", className)}>
       {EXAMPLES.map((e) => (
-        <button key={e} type="button" onClick={() => prefill(t(e))} className="bg-background/70 hover:bg-secondary hover:border-primary/30 rounded-full border px-3 py-1 text-left text-xs transition-colors pointer-coarse:py-1.5">
+        <button key={e} type="button" onClick={() => prefill(t(e))} className="bg-secondary text-secondary-foreground hover:bg-accent rounded-full px-3 py-1 text-left text-[0.8125rem] transition-colors pointer-coarse:py-1.5">
           {t(e)}
         </button>
       ))}

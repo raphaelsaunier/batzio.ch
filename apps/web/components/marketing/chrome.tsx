@@ -4,6 +4,7 @@ import { Brand } from "@/components/brand";
 import { LocaleSwitcher } from "@/components/i18n/locale-switcher";
 import { ExperimentBanner } from "@/components/shell/experiment-banner";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { getT } from "@/lib/i18n/server";
 import { currentUser } from "@/lib/server/session";
 
@@ -21,7 +22,7 @@ export async function MarketingHeader({ home = "" }: { home?: string }) {
   return (
     <>
       <ExperimentBanner />
-      <header className="bg-background/80 sticky top-0 z-30 border-b backdrop-blur">
+      <header className="bg-background sticky top-0 z-30">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
           <Brand />
           <nav className="hidden items-center gap-1 lg:flex" aria-label={t("Sections")}>
@@ -55,10 +56,10 @@ export async function MarketingHeader({ home = "" }: { home?: string }) {
 export async function MarketingFooter() {
   const t = await getT();
   return (
-    <footer className="border-t">
+    <footer className="bg-secondary">
       <div className="text-muted-foreground mx-auto max-w-6xl space-y-4 px-4 py-8 text-sm sm:px-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <Brand />
+          <Brand className="text-foreground" />
           <nav className="flex flex-wrap gap-x-5 gap-y-2" aria-label={t("More")}>
             <Link href="/pricing" className="hover:text-foreground">
               {t("Pricing")}
@@ -80,17 +81,17 @@ export async function MarketingFooter() {
   );
 }
 
-/** Centred section title with a sticker kicker, as on the landing page. */
-export function SectionHeading({ kicker, icon: Icon, title, text, id }: { kicker: string; icon: LucideIcon; title: string; text: string; id: string }) {
+/** Centred section title with a small label above it, as on the landing page. */
+export function SectionHeading({ kicker, icon: Icon, title, text, id, onHero }: { kicker: string; icon: LucideIcon; title: string; text: string; id: string; onHero?: boolean }) {
   return (
     <div className="mx-auto mb-10 max-w-3xl text-center">
-      <span className="sticker">
+      <span className="kicker">
         <Icon className="text-primary size-3.5" /> {kicker}
       </span>
       <h2 id={id} className="font-display mt-4 text-3xl leading-tight font-bold tracking-tight text-balance sm:text-4xl">
         {title}
       </h2>
-      <p className="text-muted-foreground mt-4 text-lg leading-8 text-balance">{text}</p>
+      <p className={cn("mt-4 text-lg leading-8 text-balance", onHero ? "text-hero-muted" : "text-muted-foreground")}>{text}</p>
     </div>
   );
 }

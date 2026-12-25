@@ -99,7 +99,7 @@ export default async function RecordPage({ params }: { params: Promise<Params> }
         <div className="grid gap-6 2xl:grid-cols-[minmax(0,1fr)_20rem]">
           <div className="min-w-0 space-y-6">
             {auditEntry && (
-              <div className="neu-card p-5">
+              <div className="panel p-5">
                 <HistoryTimeline tenant={tenant} entries={[auditEntry]} />
               </div>
             )}

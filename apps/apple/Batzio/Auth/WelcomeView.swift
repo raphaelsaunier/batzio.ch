@@ -8,48 +8,60 @@ struct WelcomeView: View {
     @State private var tab: Tab = .signIn
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 28) {
+        Form {
+            Section {
                 VStack(spacing: 10) {
-                    CoinView(size: 180)
+                    CoinView(size: 150)
                     CoinTagline()
                     Text(L("For people who would rather spend their time on something other than accounting. Drop a receipt, say what happened, Batzi does the books."))
-                        .font(.bzBody(16))
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
-                        .frame(maxWidth: 440)
-                    ExperimentNotice()
-                        .frame(maxWidth: 440)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .padding(.top, 24)
-
-                VStack(spacing: 16) {
-                    Picker("", selection: $tab) {
-                        Text(L("Sign in")).tag(Tab.signIn)
-                        Text(L("Create account")).tag(Tab.signUp)
-                        Text(L("On this device")).tag(Tab.device)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    switch tab {
-                    case .signIn: SignInForm()
-                    case .signUp: SignUpForm()
-                    case .device: DeviceForm()
-                    }
-                }
-                .padding(24)
-                .neuCard(padding: 0)
-                .frame(maxWidth: 440)
-
-                if tab != .device {
-                    ServerField()
-                        .frame(maxWidth: 440)
-                }
+                .frame(maxWidth: .infinity)
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
             }
-            .padding(24)
-            .frame(maxWidth: .infinity)
+            Section { ExperimentNotice() }
+            Section {
+                Picker("", selection: $tab) {
+                    Text(L("Sign in")).tag(Tab.signIn)
+                    Text(L("Create account")).tag(Tab.signUp)
+                    Text(L("On this device")).tag(Tab.device)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+            }
+            switch tab {
+            case .signIn: SignInForm()
+            case .signUp: SignUpForm()
+            case .device: DeviceForm()
+            }
+            if tab != .device { ServerField() }
         }
-        .bzPage()
+        .formStyle(.grouped)
+        #if os(iOS)
+        .listSectionSpacing(.compact)
+        #endif
+        .readableWidth(460)
+    }
+}
+
+/// The button of a sign-in form with what went wrong above it.
+private struct SubmitSection: View {
+    let title: String
+    let error: String?
+    let busy: Bool
+    let ready: Bool
+    let action: () -> Void
+
+    var body: some View {
+        if let error {
+            Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(Color.bzDestructive) }
+        }
+        MainButtonSection(title: title, busy: busy, action: action).disabled(!ready)
     }
 }
 
@@ -61,22 +73,15 @@ private struct SignInForm: View {
     @State private var busy = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        Section {
             TextField(L("Email"), text: $email)
                 .textContentType(.username)
                 .emailKeyboard()
-                .textFieldStyle(.roundedBorder)
             SecureField(L("Password"), text: $password)
                 .textContentType(.password)
-                .textFieldStyle(.roundedBorder)
                 .onSubmit(submit)
-            if let error { Text(error).font(.bzBody(13)).foregroundStyle(Color.bzDestructive) }
-            Button(action: submit) {
-                HStack { if busy { ProgressView().controlSize(.small) }; Text(L("Sign in")) }.frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.metal)
-            .disabled(busy || email.isEmpty || password.isEmpty)
         }
+        SubmitSection(title: L("Sign in"), error: error, busy: busy, ready: !email.isEmpty && !password.isEmpty, action: submit)
     }
 
     private func submit() {
@@ -100,11 +105,33 @@ private struct SignUpForm: View {
     @State private var busy = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            TextField(L("Your name"), text: $name).textContentType(.name).textFieldStyle(.roundedBorder)
-            TextField(L("Email"), text: $email).textContentType(.emailAddress).emailKeyboard().textFieldStyle(.roundedBorder)
-            SecureField(L("Password (at least 10 characters)"), text: $password).textContentType(.newPassword).textFieldStyle(.roundedBorder)
-            TextField(L("Company name"), text: $company).textContentType(.organizationName).textFieldStyle(.roundedBorder)
+        Section {
+            TextField(L("Your name"), text: $name).textContentType(.name)
+            TextField(L("Email"), text: $email).textContentType(.emailAddress).emailKeyboard()
+            SecureField(L("Password (at least 10 characters)"), text: $password).textContentType(.newPassword)
+        }
+        CompanySection(company: $company, language: $language, demo: $demo)
+        SubmitSection(title: L("Create account"), error: error, busy: busy, ready: !name.isEmpty && !email.isEmpty && password.count >= 10 && !company.isEmpty) {
+            Task {
+                busy = true
+                defer { busy = false }
+                do { try await app.signUp(name: name, email: email, password: password, company: company, language: language, demo: demo) } catch { self.error = error.localizedDescription }
+            }
+        }
+    }
+}
+
+private struct CompanySection: View {
+    /// Asked here when there is no account to ask for it.
+    var name: Binding<String>?
+    @Binding var company: String
+    @Binding var language: String
+    @Binding var demo: Bool
+
+    var body: some View {
+        Section {
+            if let name { TextField(L("Your name"), text: name).textContentType(.name) }
+            TextField(L("Company name"), text: $company).textContentType(.organizationName)
             Picker(L("Document language"), selection: $language) {
                 Text("Deutsch").tag("de")
                 Text("Français").tag("fr")
@@ -112,35 +139,20 @@ private struct SignUpForm: View {
                 Text("English").tag("en")
             }
             Toggle(L("Start with demo data"), isOn: $demo)
-            if let error { Text(error).font(.bzBody(13)).foregroundStyle(Color.bzDestructive) }
-            Button {
-                Task {
-                    busy = true
-                    defer { busy = false }
-                    do { try await app.signUp(name: name, email: email, password: password, company: company, language: language, demo: demo) } catch { self.error = error.localizedDescription }
-                }
-            } label: {
-                HStack { if busy { ProgressView().controlSize(.small) }; Text(L("Create account")) }.frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.metal)
-            .disabled(busy || name.isEmpty || email.isEmpty || password.count < 10 || company.isEmpty)
         }
     }
 }
 
 /// Batzio is an experiment, not a product to trust with real books.
-struct ExperimentNotice: View {
+private struct ExperimentNotice: View {
     var body: some View {
         Label {
             Text("\(Text(L("Batzio is a vibe-coding experiment.")).bold()) \(L("Don’t use it for real data — and please don’t sue us."))")
         } icon: {
             Image(systemName: "flask").foregroundStyle(Color.bzWarning)
         }
-        .font(.bzBody(12))
-        .foregroundStyle(.primary.opacity(0.8))
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(Color.bzWarning.opacity(0.16), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .font(.subheadline)
+        .listRowBackground(Color.bzWarningSoft)
     }
 }
 
@@ -155,37 +167,20 @@ private struct DeviceForm: View {
     @State private var busy = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label {
-                Text(L("Everything stays on this device: no account and no internet needed. Batzi, the assistant, needs a connection and is off here."))
-            } icon: {
-                Image(systemName: "internaldrive")
+        Section {
+            Label(L("Everything stays on this device: no account and no internet needed. Batzi, the assistant, needs a connection and is off here."), systemImage: "internaldrive")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
+        if app.hasDeviceData {
+            SubmitSection(title: L("Continue on this device"), error: error, busy: busy, ready: true) {
+                run { try await app.continueOnDevice() }
             }
-            .font(.bzBody(13))
-            .foregroundStyle(.secondary)
-            if app.hasDeviceData {
-                Button { run { try await app.continueOnDevice() } } label: {
-                    HStack { if busy { ProgressView().controlSize(.small) }; Text(L("Continue on this device")) }.frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.metal)
-                .disabled(busy)
-            } else {
-                TextField(L("Your name"), text: $name).textContentType(.name).textFieldStyle(.roundedBorder)
-                TextField(L("Company name"), text: $company).textContentType(.organizationName).textFieldStyle(.roundedBorder)
-                Picker(L("Document language"), selection: $language) {
-                    Text("Deutsch").tag("de")
-                    Text("Français").tag("fr")
-                    Text("Italiano").tag("it")
-                    Text("English").tag("en")
-                }
-                Toggle(L("Start with demo data"), isOn: $demo)
-                Button { run { try await app.startOnDevice(name: name, company: company, language: language, demo: demo) } } label: {
-                    HStack { if busy { ProgressView().controlSize(.small) }; Text(L("Start on this device")) }.frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.metal)
-                .disabled(busy || name.trimmingCharacters(in: .whitespaces).isEmpty || company.trimmingCharacters(in: .whitespaces).isEmpty)
+        } else {
+            CompanySection(name: $name, company: $company, language: $language, demo: $demo)
+            SubmitSection(title: L("Start on this device"), error: error, busy: busy, ready: !name.trimmingCharacters(in: .whitespaces).isEmpty && !company.trimmingCharacters(in: .whitespaces).isEmpty) {
+                run { try await app.startOnDevice(name: name, company: company, language: language, demo: demo) }
             }
-            if let error { Text(error).font(.bzBody(13)).foregroundStyle(Color.bzDestructive) }
         }
     }
 
@@ -204,22 +199,22 @@ private struct ServerField: View {
     @State private var value = ""
 
     var body: some View {
-        VStack(spacing: 8) {
+        Section {
             if editing {
                 HStack {
-                    TextField(L("Server address"), text: $value).plainInput().textFieldStyle(.roundedBorder)
+                    TextField(L("Server address"), text: $value).plainInput()
                     Button(L("Save")) {
                         app.prefs.serverURL = value.trimmingCharacters(in: .whitespacesAndNewlines)
                         editing = false
                     }
-                    .buttonStyle(.neuCompact)
+                    .buttonStyle(.tinted)
                 }
             } else {
                 Button {
                     value = app.prefs.serverURL
                     editing = true
                 } label: {
-                    Label(app.prefs.serverURL, systemImage: "server.rack").font(.bzBody(12)).foregroundStyle(.secondary)
+                    LabeledContent(L("Server"), value: app.prefs.serverURL).contentShape(.rect)
                 }
                 .buttonStyle(.plain)
             }
@@ -231,34 +226,32 @@ struct CompanyPickerView: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        VStack(spacing: 20) {
-            CoinView(size: 90, autoplay: false)
-            Text(L("Which company today?")).font(.bzDisplay(26))
-            VStack(spacing: 12) {
+        Form {
+            Section {
+                VStack(spacing: 8) {
+                    CoinView(size: 90, autoplay: false)
+                    Text(L("Which company today?")).font(.title.bold()).multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+            }
+            Section {
                 ForEach(app.prefs.companies) { c in
-                    Button { Task { await app.choose(c) } } label: {
-                        HStack {
-                            Image(systemName: "building.2")
-                            VStack(alignment: .leading) {
-                                Text(c.name).font(.bzBody(16, weight: .semibold))
-                                Text(c.slug).font(.bzBody(12)).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                    RowButton { Task { await app.choose(c) } } content: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(c.name)
+                            Text(c.slug).font(.subheadline).foregroundStyle(.secondary)
                         }
-                        .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.neu)
                 }
                 if app.prefs.companies.isEmpty {
                     Text(L("You are not part of any company yet.")).foregroundStyle(.secondary)
                 }
             }
-            .frame(maxWidth: 420)
-            Button(L("Sign out")) { Task { await app.signOut() } }.buttonStyle(.plain).foregroundStyle(.secondary)
+            Section { Button(L("Sign out")) { Task { await app.signOut() } } }
         }
-        .padding(32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .bzPage()
+        .formStyle(.grouped)
+        .readableWidth(460)
     }
 }

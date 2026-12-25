@@ -1,11 +1,12 @@
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text.Json.Nodes;
 using Batzio.Core;
 using Batzio.Core.Format;
 using Batzio.Core.Models;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Imaging;
-using System.Runtime.InteropServices.WindowsRuntime;
 using Windows.Data.Pdf;
 using Windows.Storage.Streams;
 using static Batzio.App.Localization;
@@ -17,87 +18,103 @@ public sealed class SettingsView : UserControl
     public SettingsView()
     {
         var state = AppState.Current;
-        Content = Ui.Load(() => state.Api.GetAsync<SettingsScreen>("/app/settings"), (s, refresh) =>
+        Content = Ui.Load(() => state.Api.GetAsync<SettingsScreen>("/app/settings"), (s, _) =>
         {
-            var page = Ui.Stack(18, Ui.H1(L("Settings")));
+            var page = Ui.Stack(24, Ui.Header(L("Settings")), Ui.Group(L("You"), You()), Ui.Group(L("Batzi & inbox"), BatziAndInbox(s)));
 
-            var language = new ComboBox { Header = L("Language"), MinWidth = 220 };
-            foreach (var (code, name) in new[] { ("", L("Same as device")), ("en", "English"), ("de", "Deutsch"), ("fr", "Français"), ("it", "Italiano") })
-                language.Items.Add(new ComboBoxItem { Content = name, Tag = code });
-            language.SelectedItem = language.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == (state.Prefs.Locale ?? ""));
-            language.SelectionChanged += async (_, _) => await state.SetLocaleAsync((language.SelectedItem as ComboBoxItem)?.Tag is string { Length: > 0 } l ? l : null);
-            var appearance = new ComboBox { Header = L("Appearance"), MinWidth = 220 };
-            foreach (var (code, name) in new[] { ("system", L("System")), ("light", L("Light")), ("dark", L("Dark")) })
-                appearance.Items.Add(new ComboBoxItem { Content = name, Tag = code });
-            appearance.SelectedItem = appearance.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == state.Prefs.Appearance);
-            appearance.SelectionChanged += (_, _) => { if (appearance.SelectedItem is ComboBoxItem { Tag: string mode }) { state.Update(p => p with { Appearance = mode }); state.Touch(); } };
-            var you = Ui.Stack(12, Ui.Section(L("You")), Ui.Body($"{state.Prefs.User?.Name} · {state.Prefs.User?.Email}"), Ui.Row(12, language, appearance));
-            if ((state.Prefs.Companies ?? []).Count > 1)
+            static Button Link(string icon, string title, Route route) => Ui.LinkRow(icon, title, null, () => AppState.Current.Push(route));
+            var company = new List<UIElement>
             {
-                var picker = new ComboBox { Header = L("Company"), MinWidth = 220, ItemsSource = state.Prefs.Companies!.Select(c => c.Name).ToList() };
-                picker.SelectedIndex = state.Prefs.Companies!.FindIndex(c => c.Slug == state.TenantSlug);
-                picker.SelectionChanged += async (_, _) => await state.ChooseAsync(state.Prefs.Companies![picker.SelectedIndex]);
-                you.Children.Add(picker);
-            }
-            you.Children.Add(Ui.Button(L("Sign out"), () => state.SignOut()));
-            if (state.IsOnDevice)
-            {
-                Button? delete = null;
-                delete = Ui.Button(L("Delete everything on this device…"), async () =>
-                {
-                    var dialog = new ContentDialog
-                    {
-                        Title = L("Delete everything on this device…"),
-                        Content = L("This deletes every company, document and file stored on this device. It cannot be undone."),
-                        PrimaryButtonText = L("Delete everything"),
-                        CloseButtonText = L("Cancel"),
-                        DefaultButton = ContentDialogButton.Close,
-                        XamlRoot = delete!.XamlRoot,
-                    };
-                    if (await dialog.ShowAsync() == ContentDialogResult.Primary) state.DeleteEverythingOnDevice();
-                });
-                delete.Foreground = Ui.Brush("BzDestructiveBrush");
-                you.Children.Add(delete);
-            }
-            page.Children.Add(Ui.Card(you));
-
-            var inbox = Ui.Stack(10, Ui.Section(L("Batzi & inbox")), Ui.Muted(L("Everything here can also be set up by talking to Batzi or dropping a file.")));
-            if (s.Inbox is { } address)
-            {
-                inbox.Children.Add(Ui.Body(address));
-                if (s.CanWrite) inbox.Children.Add(Ui.Button(L("Get a new address"), async () =>
-                {
-                    await state.Api.SendAsync<JsonNode>("POST", "/app/inbox-address");
-                    state.Toast(L("New address ready. The old one no longer works."));
-                    await state.ReloadAsync();
-                }, compact: true));
-            }
-            inbox.Children.Add(Ui.Muted("Batzi: " + (s.Agent ? L("Ready") : state.IsOnDevice ? L("Needs an internet connection") : L("Needs an Anthropic API key on the server"))));
-            page.Children.Add(Ui.Card(inbox));
-
-            var company = Ui.Stack(8, Ui.Section(L("Company")));
-            void Link(string title, string pageKey) => company.Children.Add(new HyperlinkButton { Content = title, Command = new RelayCommand(() => state.Push(new Route.SettingsPage(pageKey))) });
-            Link(L("Company profile"), "company");
-            Link(L("Accounting"), "accounting");
-            Link(L("Document texts"), "texts");
-            Link(L("Number formats"), "numbering");
+                Link("\uE821", L("Company profile"), new Route.SettingsPage("company")),
+                Link("Percent", L("Accounting"), new Route.SettingsPage("accounting")),
+                Link("StickyNote", L("Document texts"), new Route.SettingsPage("texts")),
+                Link("Rows3", L("Number formats"), new Route.SettingsPage("numbering")),
+            };
             // On this device there is nobody to invite and nothing to connect to.
             if (!state.IsOnDevice)
             {
-                if (state.Bootstrap?.Can("users") == true) Link(L("Users & roles"), "team");
-                Link(L("API & MCP"), "api");
+                if (state.Bootstrap?.Can("users") == true) company.Add(Link("Users", L("Users & roles"), new Route.SettingsPage("team")));
+                company.Add(Link("KeyRound", L("API & MCP"), new Route.SettingsPage("api")));
             }
-            page.Children.Add(Ui.Card(company));
+            page.Children.Add(Ui.Group(L("Company"), Ui.Rows(company)));
 
-            var master = Ui.Stack(8, Ui.Section(L("Master data")));
-            foreach (var r in (state.Bootstrap?.Resources ?? []).Where(r => r.Nav?.Group == "settings").OrderBy(r => r.Nav?.Order ?? 0))
-                master.Children.Add(new HyperlinkButton { Content = r.LabelPlural, Command = new RelayCommand(() => state.Push(new Route.List(r.Name))) });
-            if (state.Bootstrap?.Resource("audit_log") is not null)
-                master.Children.Add(new HyperlinkButton { Content = L("Audit log"), Command = new RelayCommand(() => state.Push(new Route.List("audit_log"))) });
-            page.Children.Add(Ui.Card(master));
-            page.Children.Add(Ui.Muted(state.IsOnDevice ? $"{L("On this device")}: {state.DeviceFolder}" : $"{L("Server")}: {state.Prefs.ServerUrl}", 12));
-            return Ui.Page(page);
+            var master = (state.Bootstrap?.Resources ?? []).Where(r => r.Nav?.Group == "settings").OrderBy(r => r.Nav?.Order ?? 0)
+                .Select(r => (UIElement)Link(r.Icon, r.LabelPlural, new Route.List(r.Name))).ToList();
+            if (state.Bootstrap?.Resource("audit_log") is not null) master.Add(Link("\uE81C", L("Audit log"), new Route.List("audit_log")));
+            if (master.Count > 0) page.Children.Add(Ui.Group(L("Master data"), Ui.Rows(master)));
+            page.Children.Add(Ui.Caption(state.IsOnDevice ? $"{L("On this device")}: {state.DeviceFolder}" : $"{L("Server")}: {state.Prefs.ServerUrl}"));
+            return Ui.Page(page, 1000);
         });
+    }
+
+    /// <summary>A drop-down whose options carry a code.</summary>
+    private static ComboBox Choices(string name, string current, params (string Code, string Label)[] options)
+    {
+        var box = new ComboBox { MinWidth = 200 };
+        AutomationProperties.SetName(box, name);
+        foreach (var (code, label) in options) box.Items.Add(new ComboBoxItem { Content = label, Tag = code });
+        box.SelectedIndex = Array.FindIndex(options, o => o.Code == current);
+        return box;
+    }
+
+    private static string? Chosen(ComboBox box) => (box.SelectedItem as ComboBoxItem)?.Tag as string;
+
+    private static Border You()
+    {
+        var state = AppState.Current;
+        var language = Choices(L("Language"), state.Prefs.Locale ?? "", ("", L("Same as device")), ("en", "English"), ("de", "Deutsch"), ("fr", "Français"), ("it", "Italiano"));
+        language.SelectionChanged += async (_, _) => await state.SetLocaleAsync(Chosen(language) is { Length: > 0 } l ? l : null);
+        var appearance = Choices(L("Appearance"), state.Prefs.Appearance, ("system", L("System")), ("light", L("Light")), ("dark", L("Dark")));
+        appearance.SelectionChanged += (_, _) =>
+        {
+            if (Chosen(appearance) is not { } mode) return;
+            state.Update(p => p with { Appearance = mode });
+            state.Refresh();
+        };
+        var rows = new List<UIElement>
+        {
+            Ui.Setting("UserRoundPen", state.Prefs.User?.Name ?? "", state.Prefs.User?.Email, Ui.Button(L("Sign out"), () => state.SignOut())),
+            Ui.Setting("Languages", L("Language"), null, language),
+            Ui.Setting("\uE771", L("Appearance"), null, appearance),
+        };
+        if (state.Prefs.Companies is { Count: > 1 } companies)
+        {
+            var picker = Choices(L("Company"), state.TenantSlug, [.. companies.Select(c => (c.Slug, c.Name))]);
+            picker.SelectionChanged += async (_, _) => { if (companies.FirstOrDefault(c => c.Slug == Chosen(picker)) is { } next) await state.ChooseAsync(next); };
+            rows.Add(Ui.Setting("\uE821", L("Company"), null, picker));
+        }
+        if (state.IsOnDevice)
+        {
+            Button? delete = null;
+            delete = Ui.Button(L("Delete everything"), async () =>
+            {
+                var dialog = Ui.Dialog(delete!.XamlRoot, L("Delete everything on this device…"), L("This deletes every company, document and file stored on this device. It cannot be undone."), L("Delete everything"));
+                dialog.DefaultButton = ContentDialogButton.Close;
+                if (await dialog.ShowAsync() == ContentDialogResult.Primary) state.DeleteEverythingOnDevice();
+            }, style: "BzDangerButtonStyle");
+            rows.Add(Ui.Setting("Trash2", L("Delete everything on this device…"), null, delete));
+        }
+        return Ui.Rows(rows);
+    }
+
+    private static StackPanel BatziAndInbox(SettingsScreen s)
+    {
+        var state = AppState.Current;
+        var rows = new List<UIElement>
+        {
+            Ui.Setting("Bot", "Batzi", s.Agent ? L("Ready") : state.IsOnDevice ? L("Needs an internet connection") : L("Needs an Anthropic API key on the server")),
+        };
+        if (s.Inbox is { } address)
+        {
+            var renew = s.CanWrite ? Ui.Button(L("Get a new address"), async () =>
+            {
+                await state.Api.SendAsync<JsonNode>("POST", "/app/inbox-address");
+                state.Toast(L("New address ready. The old one no longer works."));
+                await state.ReloadAsync();
+            }) : null;
+            rows.Add(Ui.Setting("Inbox", L("Inbox"), address, renew));
+        }
+        return Ui.Stack(8, Ui.Caption(L("Everything here can also be set up by talking to Batzi or dropping a file.")), Ui.Rows(rows));
     }
 
     public static UIElement Page(string page) => page switch
@@ -116,11 +133,10 @@ public sealed class SettingsView : UserControl
             var form = group switch { "company" => s.Forms.Company, "accounting" => s.Forms.Accounting, _ => s.Forms.Texts };
             var values = (JsonObject)form.Values.DeepClone();
             var title = group switch { "company" => L("Company profile"), "accounting" => L("Accounting"), _ => L("Document texts") };
-            var card = Ui.Stack(12);
-            foreach (var f in form.Fields) card.Children.Add(FieldEditor.Create(f, values[f.Name], v => values[f.Name] = v?.DeepClone()));
+            var commands = new List<UIElement>();
             if (group == "company" && s.CanWrite)
             {
-                card.Children.Add(Ui.Button(L("Upload logo…"), async () =>
+                commands.Add(Ui.Command(L("Upload logo…"), "Upload", async () =>
                 {
                     var files = await Files.PickAsync(false, ".png", ".jpg", ".jpeg");
                     if (files.Count == 0) return;
@@ -132,14 +148,17 @@ public sealed class SettingsView : UserControl
                     }
                 }));
             }
-            if (s.CanWrite) card.Children.Add(Ui.Button(L("Save"), async () =>
+            if (s.CanWrite) commands.Add(Ui.Button(L("Save"), async () =>
             {
                 var r = await state.Api.SendAsync<MessageResult>("PATCH", $"/app/settings/{group}", values);
                 state.Toast(r.Message);
                 await state.ReloadAsync();
                 state.Pop();
-            }, prominent: true));
-            return Ui.Page(Ui.Stack(16, Ui.H1(title), Ui.Card(card)), 760);
+            }, primary: true));
+            var page = Ui.Stack(24, Ui.Header(title, null, [.. commands]));
+            foreach (var (section, fields) in FieldText.Sections(form.Fields))
+                page.Children.Add(Ui.Group(section, Ui.Card(FieldEditor.Form(fields, f => values[f.Name], (f, v) => values[f.Name] = v?.DeepClone()))));
+            return Ui.Page(page, 1000);
         });
     }
 
@@ -148,21 +167,22 @@ public sealed class SettingsView : UserControl
         var state = AppState.Current;
         return Ui.Load(() => state.Api.GetAsync<SettingsScreen>("/app/settings"), (s, refresh) =>
         {
-            var list = Ui.Stack(10, Ui.H1(L("Number formats")), Ui.Muted(L("Use {YYYY}, {YY}, {MM} and #### for the counter.")));
-            foreach (var f in s.Numbering)
+            var rows = s.Numbering.Select(f =>
             {
-                var format = new TextBox { Header = f.Label, Text = f.Format, MinWidth = 260, IsEnabled = s.CanWrite };
-                var next = new NumberBox { Header = L("Next number: {nr}", ("nr", f.Preview)), Value = f.NextValue, Minimum = 1, IsEnabled = s.CanWrite };
+                var format = new TextBox { Text = f.Format, Width = 200, IsEnabled = s.CanWrite };
+                AutomationProperties.SetName(format, $"{f.Label}: {L("Format")}");
+                var next = new NumberBox { Value = f.NextValue, Minimum = 1, Width = 100, IsEnabled = s.CanWrite };
+                AutomationProperties.SetName(next, $"{f.Label}: {L("Next number: {nr}", ("nr", f.Preview))}");
                 var save = Ui.Button(L("Save"), async () =>
                 {
                     var r = await state.Api.SendAsync<MessageResult>("PATCH", $"/app/numbering/{f.Key}", Json.Obj(("format", format.Text), ("next_value", (int)next.Value)));
                     state.Toast(r.Message);
                     await refresh();
-                }, compact: true);
-                save.VerticalAlignment = VerticalAlignment.Bottom;
-                list.Children.Add(Ui.Card(Ui.Row(12, format, next, save), 14));
-            }
-            return Ui.Page(list, 900);
+                });
+                save.IsEnabled = s.CanWrite;
+                return Ui.Setting(null, f.Label, L("Next number: {nr}", ("nr", f.Preview)), Ui.Flow([format, next, save]));
+            });
+            return Ui.Page(Ui.Stack(16, Ui.Header(L("Number formats"), Ui.Muted(L("Use {YYYY}, {YY}, {MM} and #### for the counter."))), Ui.Rows(rows)), 1000);
         });
     }
 
@@ -176,54 +196,54 @@ public sealed class SettingsView : UserControl
         _ => L("Viewer"),
     };
 
+    private static ComboBox RolePicker(string name, string current) => Choices(name, current, [.. Roles.Select(r => (r, RoleLabel(r)))]);
+
     private static UIElement TeamPage()
     {
         var state = AppState.Current;
         return Ui.Load(() => state.Api.GetAsync<TeamScreen>("/app/team"), (team, refresh) =>
         {
-            var members = Ui.Stack(8, Ui.Section(L("Members")));
-            foreach (var m in team.Members)
+            var members = team.Members.Select(m =>
             {
-                var role = new ComboBox { ItemsSource = Roles.Select(RoleLabel).ToList(), SelectedIndex = Array.IndexOf(Roles, m.Role), IsEnabled = team.CanWrite && m.UserId != team.Me, MinWidth = 160 };
+                var mine = m.UserId == team.Me;
+                var role = RolePicker($"{L("Role")}: {m.Name}", m.Role);
+                role.IsEnabled = team.CanWrite && !mine;
                 role.SelectionChanged += async (_, _) =>
                 {
                     try
                     {
-                        await state.Api.SendAsync<JsonNode>("PATCH", $"/app/team/{m.UserId}", Json.Obj(("role", Roles[role.SelectedIndex])));
+                        await state.Api.SendAsync<JsonNode>("PATCH", $"/app/team/{m.UserId}", Json.Obj(("role", Chosen(role))));
                         state.Toast(L("Role updated."));
                     }
                     catch (Core.Api.ApiException e) { state.Report(e); }
                 };
-                var row = Ui.Row(12, Ui.Stack(0, Ui.Strong(m.Name), Ui.Muted(m.Email, 12)), role);
-                if (team.CanWrite && m.UserId != team.Me) row.Children.Add(Ui.Button(L("Remove"), async () =>
+                var controls = new List<UIElement> { role };
+                if (team.CanWrite && !mine) controls.Add(Ui.Button(L("Remove"), async () =>
                 {
                     await state.Api.SendAsync<JsonNode>("DELETE", $"/app/team/{m.UserId}");
                     state.Toast(L("Member removed."));
                     await refresh();
-                }, compact: true));
-                members.Children.Add(row);
-            }
-            foreach (var i in team.Invitations) members.Children.Add(Ui.Muted($"{L("Invitations")}: {i.Email} · {RoleLabel(i.Role)}"));
-            var page = Ui.Stack(16, Ui.H1(L("Users & roles")), Ui.Card(members));
+                }));
+                return Ui.Setting("UserRoundPen", m.Name, m.Email, Ui.Flow(controls));
+            });
+            var page = Ui.Stack(24, Ui.Header(L("Users & roles")), Ui.Group(L("Members"), Ui.Rows(members)));
+            if (team.Invitations.Count > 0) page.Children.Add(Ui.Group(L("Invitations"), Ui.Rows(team.Invitations.Select(i => Ui.Setting("Mail", i.Email, RoleLabel(i.Role))))));
             if (team.CanWrite)
             {
-                var email = new TextBox { Header = L("Email"), MinWidth = 280 };
-                var role = new ComboBox { Header = L("Role"), ItemsSource = Roles.Select(RoleLabel).ToList(), SelectedIndex = 3 };
-                var result = Ui.Stack(6);
-                page.Children.Add(Ui.Card(Ui.Stack(12, Ui.Section(L("Invite")), Ui.Row(12, email, role), Ui.Button(L("Invite"), async () =>
+                var email = new TextBox { Header = L("Email"), Width = 280 };
+                var role = RolePicker(L("Role"), "member");
+                role.Header = L("Role");
+                var result = Ui.Stack(8);
+                var invite = Ui.Button(L("Invite"), async () =>
                 {
-                    var r = await state.Api.SendAsync<InviteResult>("POST", "/app/team", Json.Obj(("email", email.Text), ("role", Roles[role.SelectedIndex])));
+                    var r = await state.Api.SendAsync<InviteResult>("POST", "/app/team", Json.Obj(("email", email.Text), ("role", Chosen(role))));
                     state.Toast(r.Message);
                     result.Children.Clear();
-                    if (r.Link is { } link)
-                    {
-                        result.Children.Add(Ui.Muted(L("Share this link with your colleague")));
-                        var box = new TextBox { Text = link, IsReadOnly = true };
-                        result.Children.Add(box);
-                    }
-                }, prominent: true), result)));
+                    if (r.Link is { } link) result.Children.Add(new TextBox { Header = L("Share this link with your colleague"), Text = link, IsReadOnly = true });
+                }, primary: true);
+                page.Children.Add(Ui.Group(L("Invite"), Ui.Card(Ui.Stack(16, Ui.Flow([email, role], 12), invite, result))));
             }
-            return Ui.Page(page, 900);
+            return Ui.Page(page, 1000);
         });
     }
 
@@ -232,42 +252,34 @@ public sealed class SettingsView : UserControl
         var state = AppState.Current;
         return Ui.Load(() => state.Api.GetAsync<List<ApiKeyInfo>>("/app/api-keys"), (keys, refresh) =>
         {
-            var list = Ui.Stack(8, Ui.Muted(L("Connect scripts, other software and AI assistants (MCP) with an API key.")), Ui.Body($"MCP: {state.Prefs.ServerUrl}/api/mcp"));
-            foreach (var k in keys)
+            var address = Ui.Body($"MCP: {state.Prefs.ServerUrl}/api/mcp");
+            address.IsTextSelectionEnabled = true;
+            var rows = new List<UIElement> { Ui.PlainRow(address) };
+            rows.AddRange(keys.Select(k => Ui.Setting("KeyRound", k.Name, $"{k.Prefix}… · {k.Scope} · {k.UserName}", k.RevokedAt is not null ? (FrameworkElement)Ui.Badge(L("Revoked"), "muted") : Ui.Button(L("Revoke"), async () =>
             {
-                var row = Ui.Row(12, Ui.Stack(0, Ui.Strong(k.Name), Ui.Muted($"{k.Prefix}… · {k.Scope} · {k.UserName}", 12)));
-                if (k.RevokedAt is not null) row.Children.Add(Ui.Badge(L("Revoked"), "muted"));
-                else row.Children.Add(Ui.Button(L("Revoke"), async () =>
-                {
-                    await state.Api.SendAsync<JsonNode>("DELETE", $"/app/api-keys/{k.Id}");
-                    state.Toast(L("API key revoked."));
-                    await refresh();
-                }, compact: true));
-                list.Children.Add(row);
-            }
-            var name = new TextBox { Header = L("Name"), MinWidth = 260 };
-            var write = new ToggleSwitch { Header = L("Allow changes (not just reading)") };
-            var created = Ui.Stack(6);
+                await state.Api.SendAsync<JsonNode>("DELETE", $"/app/api-keys/{k.Id}");
+                state.Toast(L("API key revoked."));
+                await refresh();
+            }))));
+
+            var name = new TextBox { Header = L("Name"), Width = 360, HorizontalAlignment = HorizontalAlignment.Left };
+            var write = new ToggleSwitch { Header = L("Allow changes (not just reading)"), OnContent = L("Yes"), OffContent = L("No") };
+            var created = Ui.Stack(8);
             var create = Ui.Button(L("Create"), async () =>
             {
                 var r = await state.Api.SendAsync<CreatedApiKey>("POST", "/app/api-keys", Json.Obj(("name", name.Text), ("scope", write.IsOn ? "write" : "read"), ("role", state.Bootstrap?.Role ?? "viewer")));
                 created.Children.Clear();
-                var warn = Ui.Body(L("API key created. Copy it now — it will not be shown again."));
-                warn.Foreground = Ui.Brush("BzWarningBrush");
-                created.Children.Add(warn);
-                created.Children.Add(new TextBox { Text = r.Key, IsReadOnly = true });
-            }, prominent: true);
-            return Ui.Page(Ui.Stack(16, Ui.H1(L("API & MCP")), Ui.Card(list), Ui.Card(Ui.Stack(12, Ui.Section(L("New API key")), name, write, create, created))), 900);
+                created.Children.Add(Ui.Message(L("API key created. Copy it now — it will not be shown again."), InfoBarSeverity.Warning));
+                var key = new TextBox { Text = r.Key, IsReadOnly = true };
+                AutomationProperties.SetName(key, L("New API key"));
+                created.Children.Add(key);
+            }, primary: true);
+            return Ui.Page(Ui.Stack(24,
+                Ui.Header(L("API & MCP"), Ui.Muted(L("Connect scripts, other software and AI assistants (MCP) with an API key."))),
+                Ui.Rows(rows),
+                Ui.Group(L("New API key"), Ui.Card(Ui.Stack(16, name, write, create, created)))), 1000);
         });
     }
-}
-
-/// <summary>Minimal ICommand for hyperlinks.</summary>
-public sealed class RelayCommand(Action run) : System.Windows.Input.ICommand
-{
-    public event EventHandler? CanExecuteChanged { add { } remove { } }
-    public bool CanExecute(object? parameter) => true;
-    public void Execute(object? parameter) => run();
 }
 
 /// <summary>Shows an attachment: PDFs render in place, anything else opens in its app.</summary>
@@ -276,17 +288,12 @@ public sealed class FileView : UserControl
     public FileView(int id, string? name)
     {
         var state = AppState.Current;
-        Content = Ui.Load(() => state.Api.DownloadAsync($"/files/{id}/download", new Dictionary<string, string?> { ["inline"] = "1" }), (d, reload) =>
+        Content = Ui.Load(() => state.Api.DownloadAsync($"/files/{id}/download", new Dictionary<string, string?> { ["inline"] = "1" }), (d, _) =>
         {
             var pages = Ui.Stack(12);
-            var header = Ui.Row(12, Ui.H1(name ?? d.FileName, 22), Ui.Button(L("Open"), async () => await Files.OpenAsync(d), compact: true));
-            if (!d.MimeType.StartsWith("application/pdf", StringComparison.Ordinal))
-            {
-                _ = Files.OpenAsync(d);
-                return Ui.Page(Ui.Stack(12, header, Ui.Muted(Fmt.Bytes(d.Bytes.Length))));
-            }
-            _ = RenderAsync(d.Bytes, pages);
-            return Ui.Page(Ui.Stack(16, header, pages), 1000);
+            var page = Ui.Stack(16, Ui.Header(name ?? d.FileName, Ui.Muted(Fmt.Bytes(d.Bytes.Length)), Ui.Command(L("Open"), "\uE8A7", () => Files.OpenAsync(d))), pages);
+            if (d.MimeType.StartsWith("application/pdf", StringComparison.Ordinal)) _ = RenderAsync(d.Bytes, pages); else _ = Files.OpenAsync(d);
+            return Ui.Page(page, 1000);
         });
     }
 
@@ -303,7 +310,10 @@ public sealed class FileView : UserControl
             await page.RenderToStreamAsync(image, new PdfPageRenderOptions { DestinationWidth = (uint)(page.Size.Width * 2) });
             var bitmap = new BitmapImage();
             await bitmap.SetSourceAsync(image);
-            pages.Children.Add(new Border { Child = new Image { Source = bitmap, MaxWidth = 900 }, Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.White), Shadow = new Microsoft.UI.Xaml.Media.ThemeShadow(), Translation = new System.Numerics.Vector3(0, 0, 16) });
+            var sheet = Ui.Card(new Image { Source = bitmap, MaxWidth = 900 });
+            sheet.Padding = new Thickness(0);
+            sheet.HorizontalAlignment = HorizontalAlignment.Center;
+            pages.Children.Add(sheet);
         }
     }
 }

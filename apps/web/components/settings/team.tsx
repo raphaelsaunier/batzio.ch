@@ -231,7 +231,7 @@ export function ApiKeyForm({ tenant, maxRole }: { tenant: string; maxRole: strin
         </Button>
       </form>
       {key && (
-        <Alert className="border-success/40 bg-success/5">
+        <Alert className="border-transparent bg-success-soft">
           <AlertTitle>{t("Your new API key")}</AlertTitle>
           <AlertDescription className="space-y-2">
             <p>{t("Copy it now — for security it is stored hashed and cannot be shown again.")}</p>

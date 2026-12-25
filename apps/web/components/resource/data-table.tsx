@@ -12,7 +12,7 @@ import { columnClasses } from "./columns";
 
 /**
  * A glossary hint in a column header. Its explanation renders in place (outside the sort link, so
- * pressing it doesn't sort), and the wrapper resets the header's uppercase, nowrap and alignment.
+ * pressing it doesn't sort), and the wrapper resets the header's size, nowrap and alignment.
  */
 function HeaderHint({ term }: { term: string }) {
   return (
@@ -53,9 +53,9 @@ export async function DataTable({
   const t = await getT();
   const visibility = columnClasses(columns, columns.find((c) => c.name === "status")?.name);
   return (
-    <div className="neu-card @container overflow-hidden">
+    <div className="panel @container overflow-hidden">
       <Table>
-        <TableHeader className="bg-muted/50">
+        <TableHeader>
           <TableRow className="hover:bg-transparent">
             {columns.map((c) => {
               const numeric = isNumericField(c);
@@ -65,7 +65,7 @@ export async function DataTable({
                 <TableHead
                   key={c.name}
                   aria-sort={active ? (dir === "asc" ? "ascending" : "descending") : undefined}
-                  className={cn("h-10 text-xs font-semibold tracking-wide text-muted-foreground uppercase", numeric && "text-right", visibility[c.name])}
+                  className={cn(numeric && "text-right", visibility[c.name])}
                 >
                   {sortable ? (
                     <span className={cn("inline-flex items-center gap-1", numeric && "flex-row-reverse")}>
@@ -120,7 +120,7 @@ export async function DataTable({
           )}
         </TableBody>
         {totals && rows.length > 0 && (
-          <TableFooter className="bg-muted/40">
+          <TableFooter>
             <TableRow className="hover:bg-transparent">
               {columns.map((c, i) => (
                 <TableCell key={c.name} className={cn("py-2.5 font-semibold", isNumericField(c) && "text-right num", visibility[c.name])}>

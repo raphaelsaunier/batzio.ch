@@ -55,7 +55,7 @@ export default async function PayrollPage({ params }: { params: Promise<{ tenant
         </div>
         <Card className="overflow-hidden py-0">
           <Table>
-            <TableHeader className="bg-muted/50">
+            <TableHeader>
               <TableRow>
                 <TableHead>{t("Period")}</TableHead>
                 <TableHead className="text-right">{t("Payslips")}</TableHead>

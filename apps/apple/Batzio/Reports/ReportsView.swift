@@ -5,26 +5,56 @@ struct ReportsView: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
-        ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 18)], spacing: 18) {
-                ForEach(app.bootstrap?.reports ?? []) { report in
+        let reports = app.bootstrap?.reports ?? []
+        Group {
+            if app.navigation.compact {
+                List(reports) { report in
                     NavigationLink(value: Route.report(report.id)) {
-                        VStack(alignment: .leading, spacing: 10) {
-                            BZImage(name: report.icon).font(.title2).foregroundStyle(Color.bzPrimary)
-                            TermLabel(text: report.title, term: report.id == "vat" ? "vat" : nil).font(.bzDisplay(19))
-                            Text(report.text).font(.bzBody(14)).foregroundStyle(.secondary).multilineTextAlignment(.leading)
-                            Spacer(minLength: 0)
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                title(report)
+                                Text(report.text).font(.subheadline).foregroundStyle(.secondary)
+                            }
+                        } icon: {
+                            BZImage(name: report.icon).foregroundStyle(Color.bzPrimary)
                         }
-                        .frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
-                        .neuCard()
                     }
-                    .buttonStyle(.plain)
                 }
+            } else {
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: 16)], spacing: 16) {
+                        ForEach(reports) { report in
+                            NavigationLink(value: Route.report(report.id)) { tile(report) }.buttonStyle(.plain)
+                        }
+                    }
+                    .padding(24)
+                    .frame(maxWidth: 1200)
+                    .frame(maxWidth: .infinity)
+                }
+                .bzPage()
             }
-            .padding(24)
         }
-        .bzPage()
         .navigationTitle(L("Insights"))
+    }
+
+    private func title(_ report: ReportInfo) -> some View {
+        TermLabel(text: report.title, term: report.id == "vat" ? "vat" : nil)
+    }
+
+    private func tile(_ report: ReportInfo) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            BZImage(name: report.icon).font(.title2).foregroundStyle(Color.bzPrimary).frame(height: 28).padding(.bottom, 4)
+            title(report).font(.headline)
+            Text(report.text).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, minHeight: 140, alignment: .topLeading)
+        .bzCell()
+        .contentShape(.rect(cornerRadius: BZLayout.cellRadius, style: .continuous))
+        #if !os(macOS)
+        .hoverEffect()
+        #endif
     }
 }
 
@@ -56,32 +86,24 @@ struct ReportView: View {
             try await api.get("/app/reports/\(id)", query: query) as ReportScreen
         } content: { report, refresh in
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 20) {
                     controls
-                    Text(report.subtitle).font(.bzBody(14)).foregroundStyle(.secondary)
                     if let balanced = report.balanced, !balanced {
                         Label(L("Assets and liabilities do not balance yet."), systemImage: "exclamationmark.triangle").foregroundStyle(Color.bzWarning)
                     }
-                    if !report.summary.isEmpty {
-                        FlowLayout(spacing: 12) {
-                            ForEach(report.summary, id: \.label) { s in
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(s.label).font(.bzBody(12)).foregroundStyle(.secondary)
-                                    Text(Fmt.amount(s.value)).font(.bzDisplay(22)).monospacedDigit().foregroundStyle(Tone(name: s.tone).foreground == Color.bzMutedForeground ? Color.primary : Tone(name: s.tone).foreground)
-                                }
-                                .padding(14)
-                                .neuCard(cornerRadius: 16, padding: 0)
-                            }
-                        }
-                    }
+                    if !report.summary.isEmpty { summary(report) }
                     ForEach(Array(report.tables.enumerated()), id: \.offset) { _, table in
                         ReportTableView(table: table)
                     }
                 }
-                .padding(24)
+                .padding(.horizontal, app.navigation.compact ? 16 : 24)
+                .padding(.vertical, app.navigation.compact ? 8 : 20)
+                .frame(maxWidth: 1100)
+                .frame(maxWidth: .infinity)
             }
             .refreshable { await refresh() }
             .navigationTitle(report.title)
+            .subtitle(report.subtitle)
             .toolbar {
                 ToolbarItemGroup(placement: .bzTrailing) {
                     if let pdf = report.pdf {
@@ -92,11 +114,40 @@ struct ReportView: View {
             }
         }
         .bzPage()
+        .inlineTitle()
         .sheet(isPresented: $pickingAccount) {
             RefPicker(resource: "accounts", allowsNone: false) { o in
                 accountId = o?.id
                 accountLabel = o?.label
             }
+        }
+    }
+
+    @ViewBuilder private func summary(_ report: ReportScreen) -> some View {
+        if app.navigation.compact {
+            CellGroup {
+                ForEach(report.summary, id: \.label) { s in
+                    FactRow(label: s.label) { Text(Fmt.amount(s.value)).font(.headline.monospacedDigit()).foregroundStyle(color(s.tone)) }
+                }
+            }
+        } else {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 16, alignment: .leading)], alignment: .leading, spacing: 16) {
+                ForEach(report.summary, id: \.label) { s in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(s.label).foregroundStyle(.secondary)
+                        Text(Fmt.amount(s.value)).font(.title2.bold().monospacedDigit()).foregroundStyle(color(s.tone)).lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                }
+            }
+            .padding(16)
+            .bzCell()
+        }
+    }
+
+    private func color(_ tone: String?) -> Color {
+        switch Tone(name: tone) {
+        case .neutral, .muted, .primary: .primary
+        case let tone: tone.foreground
         }
     }
 
@@ -109,7 +160,7 @@ struct ReportView: View {
                 DatePicker(L("From"), selection: $from, displayedComponents: .date).fixedSize()
                 DatePicker(L("To"), selection: $to, displayedComponents: .date).fixedSize()
                 if info?.params == "ledger" {
-                    Button(accountLabel ?? L("Choose account")) { pickingAccount = true }.buttonStyle(.neuCompact)
+                    Button(accountLabel ?? L("Choose account")) { pickingAccount = true }.buttonStyle(.tinted)
                 }
             }
         case "year":
@@ -122,51 +173,83 @@ struct ReportView: View {
 
 struct ReportTableView: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.horizontalSizeClass) private var sizeClass
     let table: ReportTable
+    @ScaledMetric private var unit: CGFloat = Device.isMac ? 0.8 : 1
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if let title = table.title { Text(title).font(.bzDisplay(18)) }
-            if sizeClass == .compact { compact } else { grid }
+        if app.navigation.compact {
+            CellGroup(table.title) {
+                ForEach(Array(table.rows.enumerated()), id: \.offset) { _, row in line(row) }
+            }
+        } else {
+            CellGroup(table.title) { WideGrid(minWidth: minWidth) { grid }.padding(.vertical, 12) }
         }
-        .neuCard()
     }
 
     /// Phones: label on the left, the figures stacked on the right.
-    private var compact: some View {
-        let numeric = table.columns.indices.filter { table.columns[$0].isNumeric }
+    private func line(_ row: ReportRow) -> some View {
+        let numeric = table.columns.indices.filter { table.columns[$0].isNumeric && !text(row, $0).isEmpty }
         let texts = table.columns.indices.filter { !table.columns[$0].isNumeric }
-        return VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(table.rows.enumerated()), id: \.offset) { _, row in
-                let bold = row.style == "total" || row.style == "section"
-                HStack(alignment: .top, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        let parts = texts.map { text(row, $0) }.filter { !$0.isEmpty }
-                        Text(parts.joined(separator: " · "))
-                            .font(.bzBody(14, weight: bold ? .semibold : .regular))
-                            .foregroundStyle(row.style == "muted" ? Color.secondary : (row.link != nil ? Color.bzPrimary : Color.primary))
-                            .padding(.leading, CGFloat(row.indent ?? 0) * 10)
-                    }
-                    Spacer(minLength: 8)
-                    VStack(alignment: .trailing, spacing: 2) {
-                        ForEach(numeric, id: \.self) { i in
-                            let value = text(row, i)
-                            if !value.isEmpty {
-                                HStack(spacing: 6) {
-                                    if numeric.count > 1 { Text(table.columns[i].label).font(.bzBody(11)).foregroundStyle(.secondary) }
-                                    Text(value).font(.bzNumber(14, weight: bold ? .bold : .regular))
-                                }
-                            }
-                        }
+        let words = Text(texts.map { text(row, $0) }.filter { !$0.isEmpty }.joined(separator: " · "))
+        return FigureRow {
+            words
+                .foregroundStyle(color(row, isLink: row.link != nil))
+                .padding(.leading, CGFloat(row.indent ?? 0) * 10)
+        } figures: {
+            VStack(alignment: .trailing, spacing: 2) {
+                ForEach(numeric, id: \.self) { i in
+                    HStack(spacing: 6) {
+                        if numeric.count > 1 { Text(table.columns[i].label).font(.footnote).foregroundStyle(.secondary) }
+                        Text(text(row, i)).monospacedDigit()
                     }
                 }
-                .padding(.vertical, 7)
-                .contentShape(Rectangle())
-                .onTapGesture { if let link = row.link { app.push(.record(link.resource, link.id)) } }
-                if row.style == "total" { Divider() }
             }
         }
+        .fontWeight(isBold(row) ? .semibold : .regular)
+        .padding(.vertical, 10)
+        .modifier(OpensRecord(link: row.link))
+    }
+
+    private var minWidth: CGFloat {
+        table.columns.reduce(0) { $0 + ($1.isNumeric ? 120 : $1.type == "text" ? 150 : 100) * unit }
+    }
+
+    private var grid: some View {
+        let wide = table.columns.lastIndex { $0.type == "text" }
+        return Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 20, verticalSpacing: 0) {
+            GridRow {
+                ForEach(Array(table.columns.enumerated()), id: \.offset) { _, c in
+                    TermLabel(text: c.label, term: c.term)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .padding(.bottom, 8)
+                        .gridColumnAlignment(c.isNumeric ? .trailing : .leading)
+                }
+            }
+            ForEach(Array(table.rows.enumerated()), id: \.offset) { _, row in
+                Divider().gridCellUnsizedAxes(.horizontal)
+                GridRow {
+                    ForEach(Array(table.columns.enumerated()), id: \.offset) { i, c in
+                        Text(text(row, i))
+                            .monospacedDigit()
+                            .fixedSize(horizontal: c.isNumeric, vertical: true)
+                            .foregroundStyle(color(row, isLink: row.link != nil && i == min(1, table.columns.count - 1)))
+                            .padding(.leading, i == 1 ? CGFloat(row.indent ?? 0) * 14 : 0)
+                            .lineLimit(c.isNumeric ? 1 : 2)
+                            .frame(minWidth: i == wide ? 140 : nil, maxWidth: i == wide ? .infinity : nil, alignment: c.isNumeric ? .trailing : .leading)
+                            .padding(.vertical, 7)
+                    }
+                }
+                .fontWeight(isBold(row) ? .semibold : .regular)
+                .modifier(OpensRecord(link: row.link))
+            }
+        }
+    }
+
+    private func isBold(_ row: ReportRow) -> Bool { row.style == "total" || row.style == "section" }
+
+    private func color(_ row: ReportRow, isLink: Bool) -> Color {
+        row.style == "muted" ? .secondary : isLink ? .bzPrimary : .primary
     }
 
     private func text(_ row: ReportRow, _ i: Int) -> String {
@@ -178,47 +261,21 @@ struct ReportTableView: View {
         default: value.displayText
         }
     }
+}
 
-    private var grid: some View {
-            ScrollView(.horizontal, showsIndicators: false) {
-                Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 7) {
-                    GridRow {
-                        ForEach(Array(table.columns.enumerated()), id: \.offset) { _, c in
-                            TermLabel(text: c.label, term: c.term)
-                                .font(.bzBody(12, weight: .semibold))
-                                .foregroundStyle(.secondary)
-                                .gridColumnAlignment(c.isNumeric ? .trailing : .leading)
-                        }
-                    }
-                    Divider()
-                    ForEach(Array(table.rows.enumerated()), id: \.offset) { _, row in
-                        GridRow {
-                            ForEach(Array(table.columns.enumerated()), id: \.offset) { i, c in
-                                cell(row, i, c)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                        .onTapGesture { if let link = row.link { app.push(.record(link.resource, link.id)) } }
-                        if row.style == "total" { Divider() }
-                    }
-                }
-            }
-    }
+/// Report lines lead to the record behind them.
+private struct OpensRecord: ViewModifier {
+    @Environment(AppModel.self) private var app
+    let link: RecordRef?
 
-    private func cell(_ row: ReportRow, _ i: Int, _ c: ReportColumn) -> some View {
-        let value = row.cells[safe: i] ?? .null
-        let text: String = switch c.type {
-        case "money": value.double.map { Fmt.amount($0) } ?? ""
-        case "number": value.double.map { Fmt.number($0) } ?? ""
-        case "date": value.string.map { Fmt.date($0) } ?? ""
-        default: value.displayText
+    func body(content: Content) -> some View {
+        if let link {
+            content
+                .contentShape(.rect)
+                .onTapGesture { app.push(.record(link.resource, link.id)) }
+                .accessibilityAddTraits(.isButton)
+        } else {
+            content
         }
-        let bold = row.style == "total" || row.style == "section"
-        return Text(text)
-            .font(c.isNumeric ? .bzNumber(14, weight: bold ? .bold : .regular) : .bzBody(14, weight: bold ? .semibold : .regular))
-            .foregroundStyle(row.style == "muted" ? Color.secondary : (row.link != nil && i == 1 ? Color.bzPrimary : Color.primary))
-            .padding(.leading, i == 1 ? CGFloat(row.indent ?? 0) * 14 : 0)
-            .lineLimit(2)
-            .frame(maxWidth: c.type == "text" ? 340 : nil, alignment: c.isNumeric ? .trailing : .leading)
     }
 }

@@ -76,7 +76,7 @@ export function OfflineBadge() {
   const t = useT();
   if (online) return null;
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-warning/30 bg-warning/15 px-2.5 py-1 text-xs font-medium">
+    <span className="inline-flex items-center gap-1.5 rounded-full bg-warning-soft text-warning px-2.5 py-1 text-xs font-semibold">
       <CloudOff className="size-3.5" />
       {t("Offline — showing what’s saved on this device")}
     </span>

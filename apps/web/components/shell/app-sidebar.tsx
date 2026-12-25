@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, Check, ChevronsUpDown, FileCode2, Gauge, Glasses, Languages, LogOut, Moon, Plus, Sparkles, Sun, UserRound } from "lucide-react";
+import { Building2, Check, FileCode2, Gauge, Glasses, Languages, LogOut, Moon, Plus, Sun, UserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { usePreference } from "@ui-sdk/react/preferences";
@@ -8,11 +8,9 @@ import { useEffect, useTransition } from "react";
 import { logoutAction } from "@/app/(auth)/actions";
 import { setModeAction } from "@/app/(app)/[tenant]/actions";
 import { setLocaleAction } from "@/app/i18n-actions";
-import { Batzi } from "@/components/fun/batzi";
+import { Brand, Coin } from "@/components/brand";
 import { colorScheme } from "@/lib/color-scheme";
 import { Icon } from "@/components/icon";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -104,58 +102,18 @@ export function AppSidebar({
   };
 
   return (
-    <Sidebar collapsible="icon" variant="floating" className="[&_[data-slot=sidebar-inner]]:border-sidebar-border [&_[data-slot=sidebar-inner]]:shadow-soft">
-      <SidebarHeader className="gap-3">
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <DropdownMenu>
-              <DropdownMenuTrigger render={<SidebarMenuButton size="lg" className="rounded-xl data-open:bg-sidebar-accent" />}>
-                <Batzi mood="happy" className="size-9! animate-float" />
-                <div className="grid flex-1 text-left leading-tight">
-                  <span className="truncate font-display text-[0.95rem] font-semibold text-sidebar-accent-foreground">{company.name}</span>
-                  <span className="truncate text-xs text-sidebar-foreground/85">{t(company.role)}</span>
-                </div>
-                <ChevronsUpDown className="ml-auto size-4 opacity-50" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent className="w-64 rounded-xl" align="start" side="bottom">
-                <DropdownMenuGroup>
-                  <DropdownMenuLabel className="text-xs text-muted-foreground">{t("Your companies")}</DropdownMenuLabel>
-                  {companies.map((c) => (
-                    <DropdownMenuItem key={c.slug} render={<Link href={`/${c.slug}`} />}>
-                      <Building2 /> <span className="truncate">{c.name}</span>
-                      {c.slug === company.slug && <Check className="ml-auto" />}
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuGroup>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem render={<Link href="/select" />}>
-                  <Plus /> {t("Another company")}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </SidebarMenuItem>
-        </SidebarMenu>
-        {state === "expanded" ? (
-          <Button onClick={openQuickEntry} className="h-10 justify-start gap-2 rounded-xl bg-metal text-white shadow-soft hover:opacity-95">
-            <Sparkles className="size-4" />
-            <span className="flex-1 text-left">{t("Tell Batzio…")}</span>
-            <kbd className="rounded-md bg-white/20 px-1.5 py-0.5 text-[0.65rem] font-medium">⌘J</kbd>
-          </Button>
-        ) : (
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton tooltip={t("Tell Batzio (⌘J)")} onClick={openQuickEntry} className="bg-metal text-white hover:text-white">
-                <Sparkles />
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          </SidebarMenu>
-        )}
+    <Sidebar collapsible="icon">
+      <SidebarHeader className="px-3 pt-4 pb-2">
+        <Link href={base} className="text-foreground focus-visible:ring-sidebar-ring rounded-lg px-1.5 py-1 outline-none group-data-[collapsible=icon]:mx-auto group-data-[collapsible=icon]:px-0 focus-visible:ring-2">
+          {state === "expanded" ? <Brand /> : <Coin />}
+          <span className="sr-only">{t("Today")}</span>
+        </Link>
       </SidebarHeader>
       <SidebarContent className="gap-0">
         {sections.map((section) => (
-          <SidebarGroup key={section.id} className="py-1">
+          <SidebarGroup key={section.id} className="px-3 py-1">
             {section.label && (
-              <SidebarGroupLabel className="text-[0.7rem] font-semibold tracking-wide text-sidebar-foreground/80">{t(section.label)}</SidebarGroupLabel>
+              <SidebarGroupLabel>{t(section.label)}</SidebarGroupLabel>
             )}
             <SidebarMenu className="gap-0.5">
               {section.items.map((item) => (
@@ -164,7 +122,6 @@ export function AppSidebar({
                     render={<Link href={item.href} />}
                     isActive={isActive(item)}
                     tooltip={t(item.title)}
-                    className="h-9 rounded-xl text-[0.9rem] transition-all data-[active=true]:bg-sidebar-accent data-[active=true]:font-semibold data-[active=true]:text-sidebar-accent-foreground data-[active=true]:shadow-soft"
                   >
                     <Icon name={item.icon} />
                     <span>{t(item.title)}</span>
@@ -175,14 +132,11 @@ export function AppSidebar({
           </SidebarGroup>
         ))}
       </SidebarContent>
-      <SidebarFooter className="gap-2">
+      <SidebarFooter className="gap-2 px-3 pb-4">
         {canUseGoggles && state === "expanded" && (
-          <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-sidebar-border px-3 py-2 text-xs text-sidebar-foreground">
-            <Glasses className="size-4 shrink-0" />
-            <span className="flex-1 leading-tight">
-              <span className="block font-semibold text-sidebar-accent-foreground">{t("Accountant goggles")}</span>
-              <span className="opacity-85">{mode === "accountant" ? t("Ledger, VAT codes & jargon on") : t("Show the ledger & jargon")}</span>
-            </span>
+          <label title={mode === "accountant" ? t("Ledger, VAT codes & jargon on") : t("Show the ledger & jargon")} className="flex cursor-pointer items-center gap-2.5 py-2 pl-2.5 text-[0.8125rem]">
+            <Glasses className="size-[1.125rem] shrink-0" />
+            <span className="flex-1 leading-tight font-medium">{t("Accountant goggles")}</span>
             <Switch
               checked={mode === "accountant"}
               disabled={pending}
@@ -198,25 +152,40 @@ export function AppSidebar({
         <SidebarMenu>
           <SidebarMenuItem>
             <DropdownMenu>
-              <DropdownMenuTrigger render={<SidebarMenuButton size="lg" className="rounded-xl data-open:bg-sidebar-accent" />}>
-                <Avatar className="size-8 rounded-full">
-                  <AvatarFallback className="rounded-full bg-metal text-xs font-semibold text-white">{initials(user.name)}</AvatarFallback>
-                </Avatar>
-                <div className="grid flex-1 text-left text-sm leading-tight">
-                  <span className="truncate font-medium text-sidebar-accent-foreground">{user.name}</span>
-                  <span className="truncate text-xs text-sidebar-foreground/85">{user.email}</span>
-                </div>
-                <ChevronsUpDown className="ml-auto size-4 opacity-50" />
+              <DropdownMenuTrigger render={<SidebarMenuButton size="lg" aria-label={`${company.name}, ${user.name}`} className="data-open:bg-sidebar-accent" />}>
+                <span aria-hidden className="bg-hero text-hero-foreground flex size-8 shrink-0 items-center justify-center rounded-md text-xs font-semibold">
+                  {initials(company.name)}
+                </span>
+                <span className="grid flex-1 text-left leading-tight group-data-[collapsible=icon]:hidden">
+                  <span className="text-foreground truncate">{company.name}</span>
+                  <span className="truncate text-xs font-normal">{user.name}</span>
+                </span>
               </DropdownMenuTrigger>
-              <DropdownMenuContent className="w-60 rounded-xl" side="top" align="start">
-                <DropdownMenuItem render={<Link href="/account" />}>
-                  <UserRound /> {t("Your account")}
+              <DropdownMenuContent className="w-64" side="top" align="start">
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel>{t("Your companies")}</DropdownMenuLabel>
+                  {companies.map((c) => (
+                    <DropdownMenuItem key={c.slug} render={<Link href={`/${c.slug}`} />}>
+                      <Building2 /> <span className="truncate">{c.name}</span>
+                      {c.slug === company.slug ? <Check className="ml-auto" /> : <span className="text-muted-foreground ml-auto text-xs">{t(c.role)}</span>}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuGroup>
+                <DropdownMenuItem render={<Link href="/select" />}>
+                  <Plus /> {t("Another company")}
                 </DropdownMenuItem>
-                {operator && (
-                  <DropdownMenuItem render={<Link href="/admin" />}>
-                    <Gauge /> {t("Operator console")}
+                <DropdownMenuSeparator />
+                <DropdownMenuGroup>
+                  <DropdownMenuLabel className="truncate">{user.email}</DropdownMenuLabel>
+                  <DropdownMenuItem render={<Link href="/account" />}>
+                    <UserRound /> {t("Your account")}
                   </DropdownMenuItem>
-                )}
+                  {operator && (
+                    <DropdownMenuItem render={<Link href="/admin" />}>
+                      <Gauge /> {t("Operator console")}
+                    </DropdownMenuItem>
+                  )}
+                </DropdownMenuGroup>
                 <DropdownMenuSeparator />
                 <DropdownMenuSub>
                   <DropdownMenuSubTrigger>

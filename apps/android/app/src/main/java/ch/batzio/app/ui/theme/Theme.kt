@@ -1,83 +1,64 @@
 package ch.batzio.app.ui.theme
 
+import android.content.ContextWrapper
+import android.content.res.Configuration
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Typography
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontVariation
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
-import ch.batzio.app.R
+import ch.batzio.app.core.I18n
 
-/** The current appearance's design tokens (generated from packages/tokens). */
+/** Batzio's own colours for the current appearance (generated from packages/tokens). */
 val LocalBz = staticCompositionLocalOf { BzLight }
 
-@OptIn(ExperimentalTextApi::class)
-private fun variable(res: Int, vararg weights: Int) = FontFamily(
-    weights.map { w -> Font(res, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w))) },
-)
-
-val Display = variable(R.font.bricolage_grotesque, 400, 500, 600, 700, 800)
-val Sans = variable(R.font.inter, 400, 500, 600, 700)
-
-private fun typography() = Typography().run {
-    copy(
-        displayLarge = displayLarge.copy(fontFamily = Display, fontWeight = FontWeight.Bold),
-        displayMedium = displayMedium.copy(fontFamily = Display, fontWeight = FontWeight.Bold),
-        displaySmall = displaySmall.copy(fontFamily = Display, fontWeight = FontWeight.Bold),
-        headlineLarge = headlineLarge.copy(fontFamily = Display, fontWeight = FontWeight.Bold),
-        headlineMedium = headlineMedium.copy(fontFamily = Display, fontWeight = FontWeight.Bold),
-        headlineSmall = headlineSmall.copy(fontFamily = Display, fontWeight = FontWeight.Bold),
-        titleLarge = titleLarge.copy(fontFamily = Display, fontWeight = FontWeight.Bold),
-        titleMedium = titleMedium.copy(fontFamily = Sans, fontWeight = FontWeight.SemiBold),
-        titleSmall = titleSmall.copy(fontFamily = Sans, fontWeight = FontWeight.SemiBold),
-        bodyLarge = bodyLarge.copy(fontFamily = Sans),
-        bodyMedium = bodyMedium.copy(fontFamily = Sans),
-        bodySmall = bodySmall.copy(fontFamily = Sans),
-        labelLarge = labelLarge.copy(fontFamily = Sans, fontWeight = FontWeight.SemiBold),
-        labelMedium = labelMedium.copy(fontFamily = Sans),
-        labelSmall = labelSmall.copy(fontFamily = Sans),
-    )
-}
-
-val NumberStyle = TextStyle(fontFamily = Sans, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum", fontSize = 15.sp)
+/** Figures of equal width, so amounts line up in columns. */
+val TextStyle.tabular: TextStyle get() = copy(fontFeatureSettings = "tnum")
 
 @Composable
-fun BatzioTheme(appearance: String = "system", content: @Composable () -> Unit) {
-    val dark = when (appearance) {
-        "light" -> false
-        "dark" -> true
-        else -> isSystemInDarkTheme()
+fun isDark(appearance: String): Boolean = when (appearance) {
+    "light" -> false
+    "dark" -> true
+    else -> isSystemInDarkTheme()
+}
+
+/** Stock Material 3 in steel blue: the system font, shapes and motion, no dynamic colour. */
+@Composable
+fun BatzioTheme(dark: Boolean, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalBz provides if (dark) BzDark else BzLight) {
+        MaterialTheme(colorScheme = if (dark) BzMaterialDark else BzMaterialLight) { InAppLanguage(content) }
     }
-    val t = if (dark) BzDark else BzLight
-    val colors = if (dark) {
-        darkColorScheme(
-            primary = t.primary, onPrimary = t.primaryForeground, primaryContainer = t.accent, onPrimaryContainer = t.accentForeground,
-            secondaryContainer = t.accent, onSecondaryContainer = t.accentForeground, tertiary = t.info, onTertiary = t.primaryForeground,
-            tertiaryContainer = t.accent, onTertiaryContainer = t.accentForeground, surfaceTint = t.primary, outlineVariant = t.border, secondary = t.secondary, onSecondary = t.secondaryForeground,
-            background = t.background, onBackground = t.foreground, surface = t.card, onSurface = t.cardForeground,
-            surfaceVariant = t.muted, onSurfaceVariant = t.mutedForeground, error = t.destructive, outline = t.border,
-            surfaceContainer = t.neuSurface, surfaceContainerHigh = t.secondary, surfaceContainerLow = t.background,
-        )
-    } else {
-        lightColorScheme(
-            primary = t.primary, onPrimary = t.primaryForeground, primaryContainer = t.accent, onPrimaryContainer = t.accentForeground,
-            secondaryContainer = t.accent, onSecondaryContainer = t.accentForeground, tertiary = t.info, onTertiary = t.primaryForeground,
-            tertiaryContainer = t.accent, onTertiaryContainer = t.accentForeground, surfaceTint = t.primary, outlineVariant = t.border, secondary = t.secondary, onSecondary = t.secondaryForeground,
-            background = t.background, onBackground = t.foreground, surface = t.card, onSurface = t.cardForeground,
-            surfaceVariant = t.muted, onSurfaceVariant = t.mutedForeground, error = t.destructive, outline = t.border,
-            surfaceContainer = t.neuSurface, surfaceContainerHigh = t.secondary, surfaceContainerLow = t.background,
-        )
+}
+
+/** Material's own words and calendar in the language chosen in Batzio, not the phone's. Dialogs start over, so they need it again. */
+@Composable
+fun InAppLanguage(content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val phone = LocalConfiguration.current
+    val locale = I18n.formattingLocale
+    val ours = remember(phone, locale) { Configuration(phone).apply { setLocale(locale) } }
+    // Wrapped, not replaced: opening files and asking for the camera still need the activity underneath.
+    val local = remember(context, ours) {
+        val words = context.createConfigurationContext(ours).resources
+        object : ContextWrapper(context) { override fun getResources() = words }
     }
-    CompositionLocalProvider(LocalBz provides t) {
-        MaterialTheme(colorScheme = colors, typography = typography(), content = content)
-    }
+    CompositionLocalProvider(LocalConfiguration provides ours, LocalContext provides local, LocalResources provides local.resources, content = content)
+}
+
+/** A status colour for text and icons, with the background it is readable on. */
+data class Tone(val color: Color, val soft: Color)
+
+fun BzScheme.tone(name: String?): Tone = when (name) {
+    "success" -> Tone(success, successSoft)
+    "warning" -> Tone(warning, warningSoft)
+    "danger" -> Tone(destructive, destructiveSoft)
+    "info" -> Tone(info, infoSoft)
+    "primary" -> Tone(accentForeground, accent)
+    else -> Tone(neutral, neutralSoft)
 }

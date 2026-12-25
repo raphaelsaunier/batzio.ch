@@ -45,16 +45,16 @@ export default async function SelectCompanyPage() {
         </div>
       </div>
       {paused.map((p) => (
-        <p key={p.id} className="flex items-start gap-3 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
+        <p key={p.id} className="flex items-start gap-3 rounded-lg bg-warning-soft px-4 py-3 text-sm">
           <CirclePause className="mt-0.5 size-4 shrink-0" />
           {t("{name} is paused at the moment. Its data is safe; please contact the operator of this installation.", { name: p.name })}
         </p>
       ))}
       {memberships.length > 0 && (
-        <div className="divide-y rounded-xl border bg-card">
+        <div className="panel divide-y overflow-hidden">
           {memberships.map(({ tenant, role }) => (
-            <Link key={tenant.id} href={`/${tenant.slug}`} className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/60">
-              <span className="flex size-9 items-center justify-center rounded-lg bg-metal text-white">
+            <Link key={tenant.id} href={`/${tenant.slug}`} className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-accent">
+              <span className="flex size-9 items-center justify-center rounded-lg bg-accent text-primary">
                 <Building2 className="size-4" />
               </span>
               <span className="min-w-0 flex-1">

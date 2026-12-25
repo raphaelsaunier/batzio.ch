@@ -10,6 +10,7 @@ import { FieldInput, type FormLabels, type FormValues } from "@/components/resou
 import { LeaveGuard } from "@/components/leave-guard";
 import { PositionsEditor, type TaxOption } from "@/components/resource/positions-editor";
 import { RefSelect } from "@/components/resource/ref-select";
+import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -210,7 +211,7 @@ function Zone({
         align="start"
         sideOffset={14}
         collisionPadding={12}
-        className={cn("neu-panel max-h-(--available-height) w-[22rem] space-y-3 overflow-y-auto p-4 font-sans", panelClassName)}
+        className={cn("float-panel max-h-(--available-height) w-[22rem] space-y-3 overflow-y-auto p-4 font-sans", panelClassName)}
       >
         <p className="font-display text-sm font-semibold">{label}</p>
         {panel}
@@ -610,7 +611,7 @@ export function DocumentSheet({
     );
   const phoneForm = asForm && (
     <div className="space-y-4">
-      <div className="neu-card grid grid-cols-2 gap-3 p-4">{formFields(["contact_id", "address", "date", "due_date", "title"])}</div>
+      <div className="panel grid grid-cols-2 gap-3 p-4">{formFields(["contact_id", "address", "date", "due_date", "title"])}</div>
       <PositionsEditor
         rows={rows}
         onChange={setRowsDirty}
@@ -624,7 +625,7 @@ export function DocumentSheet({
         purchase={purchase}
         prices={showPrices}
       />
-      <details className="neu-card group p-4">
+      <details className="panel group p-4">
         <summary className="font-display flex cursor-pointer list-none items-center justify-between text-sm font-semibold [&::-webkit-details-marker]:hidden">
           {t("Texts and details")} <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
         </summary>
@@ -645,7 +646,7 @@ export function DocumentSheet({
     <div className="space-y-4">
       <LeaveGuard when={dirty} />
       {phoneForm}
-      <div ref={viewport} className="desk relative overflow-hidden rounded-3xl px-2 py-8 sm:py-12">
+      <div ref={viewport} className="bg-secondary relative overflow-hidden rounded-2xl px-2 py-8 sm:py-10">
         <div className="mx-auto" style={{ width: `${PAGE.width * PX_PER_MM * scale}px`, height: `${(pages * PAGE.height * PX_PER_MM + (pages - 1) * 24) * scale}px` }}>
           <div style={{ transform: `scale(${scale})`, transformOrigin: "top left", width: `${PAGE.width}mm` }}>
             {/* Paper: one sheet per page, the content flows across them. */}
@@ -844,16 +845,16 @@ export function DocumentSheet({
                     const controls = editable && (
                       <>
                         <div className="sheet-gutter sheet-gutter-left">
-                          <span className="neu-chip cursor-default" title={type}>
+                          <span className="sheet-tool cursor-default" title={type}>
                             {type === "item" ? <Package /> : type === "text" ? <Type /> : type === "subtotal" ? <Minus /> : type === "discount" ? <Percent /> : type === "pagebreak" ? <SeparatorHorizontal /> : <Calculator />}
                           </span>
-                          <button type="button" className="neu-chip" aria-label={t("Move up")} disabled={i === 0} onClick={() => setRowsDirty(moveRow(rows, i, -1))}>
+                          <button type="button" className="sheet-tool" aria-label={t("Move up")} disabled={i === 0} onClick={() => setRowsDirty(moveRow(rows, i, -1))}>
                             <ArrowUp />
                           </button>
-                          <button type="button" className="neu-chip" aria-label={t("Move down")} disabled={i === rows.length - 1} onClick={() => setRowsDirty(moveRow(rows, i, 1))}>
+                          <button type="button" className="sheet-tool" aria-label={t("Move down")} disabled={i === rows.length - 1} onClick={() => setRowsDirty(moveRow(rows, i, 1))}>
                             <ArrowDown />
                           </button>
-                          <button type="button" className="neu-chip hover:text-destructive" aria-label={t("Remove position")} onClick={() => setRowsDirty(rows.filter((_, j) => j !== i))}>
+                          <button type="button" className="sheet-tool hover:text-destructive" aria-label={t("Remove position")} onClick={() => setRowsDirty(rows.filter((_, j) => j !== i))}>
                             <Trash2 />
                           </button>
                         </div>
@@ -863,7 +864,7 @@ export function DocumentSheet({
                               <select
                                 aria-label={t("VAT")}
                                 title={t("VAT")}
-                                className="neu-chip w-auto appearance-none px-1"
+                                className="sheet-tool w-auto appearance-none px-1"
                                 value={toStr(row.tax_id)}
                                 onChange={(e) => setRow(i, { tax_id: e.target.value ? Number(e.target.value) : null })}
                               >
@@ -875,15 +876,15 @@ export function DocumentSheet({
                                 ))}
                               </select>
                             )}
-                            <button type="button" title={t("Optional")} aria-pressed={!!row.is_optional} className={cn("neu-chip w-auto px-1", !!row.is_optional && "neu-chip-on")} onClick={() => setRow(i, { is_optional: !row.is_optional })}>
+                            <button type="button" title={t("Optional")} aria-pressed={!!row.is_optional} className={cn("sheet-tool w-auto px-1", !!row.is_optional && "sheet-tool-on")} onClick={() => setRow(i, { is_optional: !row.is_optional })}>
                               {t("Opt.")}
                             </button>
                             {type === "item" || !row.text ? (
                               <Popover>
-                                <PopoverTrigger className="neu-chip" title={t("Product")} aria-label={t("Product")}>
+                                <PopoverTrigger className="sheet-tool" title={t("Product")} aria-label={t("Product")}>
                                   <Package />
                                 </PopoverTrigger>
-                                <PopoverContent className="neu-panel w-72 p-3" side="right">
+                                <PopoverContent className="float-panel w-72 p-3" side="right">
                                   <RefSelect tenant={tenant} resource="items" value={row.item_id ? Number(row.item_id) : null} label={labels[`positions.${row._key}.item_id`]?.[toStr(row.item_id)] ?? null} onChange={(id, label) => pickItem(i, id, label)} />
                                 </PopoverContent>
                               </Popover>
@@ -1011,26 +1012,26 @@ export function DocumentSheet({
                     <div className="sheet-add group/add">
                       <span className="sheet-add-line" />
                       <div className="sheet-add-buttons">
-                        <button type="button" className="neu-chip w-auto px-2" onClick={() => addRow("custom")}>
+                        <button type="button" className="sheet-tool w-auto px-2" onClick={() => addRow("custom")}>
                           <Plus /> {t("Line")}
                         </button>
-                        <button type="button" className="neu-chip w-auto px-2" onClick={() => addRow("item")}>
+                        <button type="button" className="sheet-tool w-auto px-2" onClick={() => addRow("item")}>
                           <Package /> {t("Product")}
                         </button>
-                        <button type="button" className="neu-chip w-auto px-2" onClick={() => addRow("text")}>
+                        <button type="button" className="sheet-tool w-auto px-2" onClick={() => addRow("text")}>
                           <Type /> {t("Text")}
                         </button>
                         {showPrices && (
                           <>
-                            <button type="button" className="neu-chip w-auto px-2" onClick={() => addRow("subtotal")}>
+                            <button type="button" className="sheet-tool w-auto px-2" onClick={() => addRow("subtotal")}>
                               <Minus /> {t("Subtotal")}
                             </button>
-                            <button type="button" className="neu-chip w-auto px-2" onClick={() => addRow("discount")}>
+                            <button type="button" className="sheet-tool w-auto px-2" onClick={() => addRow("discount")}>
                               <Percent /> {t("Discount")}
                             </button>
                           </>
                         )}
-                        <button type="button" className="neu-chip w-auto px-2" onClick={() => addRow("pagebreak")}>
+                        <button type="button" className="sheet-tool w-auto px-2" onClick={() => addRow("pagebreak")}>
                           <SeparatorHorizontal /> {t("Page break")}
                         </button>
                       </div>
@@ -1139,12 +1140,11 @@ export function DocumentSheet({
       </div>
 
       {mayEdit && (
-        <div className={cn("neu-toolbar sticky bottom-4 z-20 mx-auto flex w-fit items-center gap-2 px-2 py-2 transition-all", !dirty && !isCreate && "opacity-80")}>
+        <div className="float-bar sticky bottom-4 z-20 mx-auto flex w-fit items-center gap-2 px-2 py-2">
           <span className="text-muted-foreground px-2 text-xs">{dirty ? t("Unsaved changes") : isCreate ? t("Not created yet") : t("All saved")}</span>
           {dirty && !isCreate && (
-            <button
-              type="button"
-              className="neu-button"
+            <Button
+              variant="ghost"
               onClick={() => {
                 setValues(initialValues());
                 setRows(toRows(initial.positions));
@@ -1153,17 +1153,17 @@ export function DocumentSheet({
               }}
             >
               <Undo2 /> {t("Discard")}
-            </button>
+            </Button>
           )}
           {sheet.pdfHref && !dirty && (
-            <a className="neu-button" href={sheet.pdfHref} target="_blank" rel="noreferrer">
+            <Button variant="secondary" render={<a href={sheet.pdfHref} target="_blank" rel="noreferrer" />}>
               <FileDown /> PDF
-            </a>
+            </Button>
           )}
-          <button type="button" className="neu-button neu-button-primary" disabled={pending || (!dirty && !isCreate)} onClick={save}>
+          <Button disabled={pending || (!dirty && !isCreate)} onClick={save}>
             {pending ? <Spinner /> : dirty || isCreate ? <Save /> : <Check />} {isCreate ? t("Create") : t("Save")}
             <kbd className="ml-1 hidden rounded px-1 text-[10px] opacity-70 sm:inline">⌘S</kbd>
-          </button>
+          </Button>
         </div>
       )}
 
@@ -1171,7 +1171,7 @@ export function DocumentSheet({
         <p className="text-muted-foreground text-center text-sm">{lockReason}</p>
       )}
 
-      <div className="neu-card mx-auto max-w-3xl p-4">
+      <div className="panel mx-auto max-w-3xl p-4">
         <p className="font-display text-sm font-semibold">{t("Notes for you")}</p>
         <p className="text-muted-foreground mb-2 text-xs">{t("Never printed.")}</p>
         <textarea

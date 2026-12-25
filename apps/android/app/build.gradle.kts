@@ -37,8 +37,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    // Brand fonts are shared by every app and live in packages/tokens.
-    sourceSets.getByName("main").res.srcDir("../../../packages/tokens/fonts")
     // The on-device engine (packages/local, `pnpm gen`).
     sourceSets.getByName("main").assets.srcDir("../../../packages/local/bundle")
 }

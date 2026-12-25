@@ -166,9 +166,8 @@ export default async function VsBexioPage() {
       <MarketingHeader home="/" />
 
       <section className="relative overflow-hidden">
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-[36rem] bg-[radial-gradient(ellipse_at_top,oklch(0.66_0.09_238/0.2),transparent_62%)]" />
         <div className="relative mx-auto max-w-4xl px-4 pt-14 pb-12 text-center sm:px-6 sm:pt-20">
-          <span className="sticker">
+          <span className="kicker">
             <Scale className="text-primary size-3.5" /> Batzio vs bexio
           </span>
           <h1 className="font-display mt-5 text-4xl leading-[1.05] font-bold tracking-tight text-balance sm:text-6xl">{t("Batzio vs bexio, feature by feature.")}</h1>
@@ -201,8 +200,8 @@ export default async function VsBexioPage() {
         />
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {only.map((f) => (
-            <div key={f.title} className="bg-card lift rounded-2xl border p-6 shadow-xs">
-              <span className="bg-metal flex size-10 items-center justify-center rounded-xl text-white">
+            <div key={f.title} className="panel p-6">
+              <span className="bg-accent text-primary flex size-10 items-center justify-center rounded-lg">
                 <f.icon className="size-5" />
               </span>
               <h3 className="font-display mt-4 text-lg font-semibold">{f.title}</h3>
@@ -223,7 +222,7 @@ export default async function VsBexioPage() {
         <ComparisonTable groups={groups} them="bexio" us="Batzio" />
       </section>
 
-      <section aria-labelledby="year" className="bg-muted/40 scroll-mt-20 border-y px-4 py-16 sm:px-6">
+      <section aria-labelledby="year" className="bg-secondary scroll-mt-20 px-4 py-16 sm:px-6">
         <div className="mx-auto max-w-5xl">
           <SectionHeading
             id="year"

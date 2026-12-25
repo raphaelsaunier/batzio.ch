@@ -6,7 +6,6 @@ import AppKit
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
-    var section: String?
 
     var body: some View {
         Loader(id: "settings") { api in
@@ -14,13 +13,14 @@ struct SettingsView: View {
         } content: { settings, refresh in
             Form {
                 AccountSection()
-                Section(L("Batzi & inbox")) {
-                    Text(L("Everything here can also be set up by talking to Batzi or dropping a file.")).font(.bzBody(13)).foregroundStyle(.secondary)
+                Section {
                     if let inbox = settings.inbox {
                         LabeledContent(L("Inbox address")) {
                             HStack {
                                 Text(inbox).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
-                                Button { Clipboard.copy(inbox); app.toast(L("Copied")) } label: { Image(systemName: "doc.on.doc") }.buttonStyle(.plain)
+                                Button { Clipboard.copy(inbox); app.toast(L("Copied")) } label: { Image(systemName: "doc.on.doc") }
+                                    .buttonStyle(.borderless)
+                                    .accessibilityLabel(L("Copy"))
                             }
                         }
                         if settings.canWrite {
@@ -37,6 +37,10 @@ struct SettingsView: View {
                         }
                     }
                     LabeledContent(L("Batzi"), value: settings.agent ? L("Ready") : app.prefs.isOnDevice ? L("Needs an internet connection") : L("Needs an Anthropic API key on the server"))
+                } header: {
+                    Text(L("Batzi & inbox"))
+                } footer: {
+                    Text(L("Everything here can also be set up by talking to Batzi or dropping a file."))
                 }
                 Section(L("Company")) {
                     NavigationLink(L("Company profile")) { SettingsFormView(group: "company", form: settings.forms.company, canWrite: settings.canWrite, refresh: refresh) }
@@ -51,10 +55,7 @@ struct SettingsView: View {
                 }
                 Section(L("Master data")) {
                     ForEach((app.bootstrap?.resources ?? []).filter { $0.nav?.group == "settings" }.sorted { ($0.nav?.order ?? 0) < ($1.nav?.order ?? 0) }) { r in
-                        NavigationLink(value: Route.list(r.name)) { Label { Text(r.labelPlural) } icon: { BZImage(name: r.icon) } }
-                    }
-                    if app.bootstrap?.resource("audit_log") != nil {
-                        NavigationLink(value: Route.list("audit_log")) { Label(L("Audit log"), systemImage: "checkmark.shield") }
+                        NavigationLink(r.labelPlural, value: Route.list(r.name))
                     }
                 }
                 Section {
@@ -70,9 +71,8 @@ struct SettingsView: View {
                 }
             }
             .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
+            .readableWidth()
         }
-        .bzPage()
         .navigationTitle(L("Settings"))
     }
 }
@@ -100,11 +100,9 @@ private struct AccountSection: View {
                 Text(L("Light")).tag("light")
                 Text(L("Dark")).tag("dark")
             }
-            Toggle(isOn: Binding(get: { app.isAccountant }, set: { on in Task { await app.setMode(on ? "accountant" : "simple") } })) {
-                VStack(alignment: .leading) {
-                    Text(L("Accountant goggles"))
-                    Text(L("Classic terms, every module")).font(.caption).foregroundStyle(.secondary)
-                }
+            Toggle(isOn: app.goggles) {
+                Text(L("Accountant goggles"))
+                Text(L("Classic terms, every module"))
             }
             if app.prefs.companies.count > 1 {
                 Picker(L("Company"), selection: Binding(get: { app.tenantSlug }, set: { slug in
@@ -241,6 +239,7 @@ struct SettingsFormView: View {
             }
         }
         .formStyle(.grouped)
+        .readableWidth()
         .navigationTitle(group == "company" ? L("Company profile") : group == "accounting" ? L("Accounting") : L("Document texts"))
         .onAppear { values = form.values }
         .toolbar {
@@ -283,19 +282,24 @@ struct NumberingView: View {
     @State private var editing: NumberFormat?
 
     var body: some View {
-        List(formats) { f in
-            Button { if canWrite { editing = f } } label: {
-                HStack {
-                    VStack(alignment: .leading) {
-                        Text(f.label)
-                        Text(f.format).font(.bzBody(12)).foregroundStyle(.secondary)
+        Form {
+            ForEach(formats) { f in
+                Button { if canWrite { editing = f } } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(f.label)
+                            Text(f.format).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Text(f.preview).monospacedDigit().foregroundStyle(Color.bzPrimary)
                     }
-                    Spacer()
-                    Text(f.preview).font(.bzNumber(14)).foregroundStyle(Color.bzPrimary)
+                    .contentShape(.rect)
                 }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         }
+        .formStyle(.grouped)
+        .readableWidth()
         .navigationTitle(L("Number formats"))
         .sheet(item: $editing) { f in NumberFormatSheet(format: f, refresh: refresh) }
     }
@@ -312,9 +316,12 @@ private struct NumberFormatSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                TextField(L("Format"), text: $pattern).plainInput()
-                Stepper(L("Next number: {nr}", ["nr": String(next)]), value: $next, in: 1...999_999)
-                Text(L("Use {YYYY}, {YY}, {MM} and #### for the counter.")).font(.caption).foregroundStyle(.secondary)
+                Section {
+                    TextField(L("Format"), text: $pattern).plainInput()
+                    Stepper(L("Next number: {nr}", ["nr": String(next)]), value: $next, in: 1...999_999)
+                } footer: {
+                    Text(L("Use {YYYY}, {YY}, {MM} and #### for the counter."))
+                }
             }
             .formStyle(.grouped)
             .navigationTitle(format.label)
@@ -346,13 +353,13 @@ struct TeamView: View {
 
     var body: some View {
         Loader(id: "team") { api in try await api.get("/app/team") as TeamScreen } content: { team, refresh in
-            List {
+            Form {
                 Section(L("Members")) {
                     ForEach(team.members) { m in
                         HStack {
-                            VStack(alignment: .leading) {
+                            VStack(alignment: .leading, spacing: 2) {
                                 Text(m.name)
-                                Text(m.email).font(.caption).foregroundStyle(.secondary)
+                                Text(m.email).font(.subheadline).foregroundStyle(.secondary)
                             }
                             Spacer()
                             if team.canWrite && m.user_id != team.me {
@@ -376,6 +383,8 @@ struct TeamView: View {
                     }
                 }
             }
+            .formStyle(.grouped)
+            .readableWidth()
             .toolbar {
                 if team.canWrite {
                     ToolbarItem(placement: .bzTrailing) { Button { inviting = true } label: { Label(L("Invite"), systemImage: "person.badge.plus") } }
@@ -430,7 +439,7 @@ private struct InviteSheet: View {
                 }
                 if let link {
                     Section(L("Share this link with your colleague")) {
-                        Text(link).textSelection(.enabled).font(.caption)
+                        Text(link).textSelection(.enabled).font(.footnote.monospaced())
                         Button(L("Copy")) { Clipboard.copy(link); app.toast(L("Copied")) }
                     }
                 }
@@ -466,20 +475,21 @@ struct ApiKeysView: View {
 
     var body: some View {
         Loader(id: "api-keys") { api in try await api.get("/app/api-keys") as [ApiKeyInfo] } content: { keys, refresh in
-            List {
+            Form {
                 Section {
-                    Text(L("Connect scripts, other software and AI assistants (MCP) with an API key.")).font(.bzBody(13)).foregroundStyle(.secondary)
                     LabeledContent("MCP", value: "\(app.prefs.serverURL)/api/mcp").textSelection(.enabled)
+                } footer: {
+                    Text(L("Connect scripts, other software and AI assistants (MCP) with an API key."))
                 }
                 ForEach(keys) { k in
                     HStack {
-                        VStack(alignment: .leading) {
+                        VStack(alignment: .leading, spacing: 2) {
                             Text(k.name)
-                            Text("\(k.prefix)… · \(k.scope) · \(k.user_name)").font(.caption).foregroundStyle(.secondary)
+                            Text("\(k.prefix)… · \(k.scope) · \(k.user_name)").font(.subheadline).foregroundStyle(.secondary)
                         }
                         Spacer()
                         if k.revoked_at != nil {
-                            ToneBadge(L("Revoked"), tone: .muted)
+                            StatusChip(L("Revoked"), tone: .muted)
                         } else {
                             Button(L("Revoke"), role: .destructive) {
                                 Task {
@@ -490,11 +500,13 @@ struct ApiKeysView: View {
                                     } catch { app.report(error) }
                                 }
                             }
-                            .buttonStyle(.neuCompact)
+                            .buttonStyle(.tinted)
                         }
                     }
                 }
             }
+            .formStyle(.grouped)
+            .readableWidth()
             .toolbar { ToolbarItem(placement: .bzTrailing) { Button { creating = true } label: { Label(L("New API key"), systemImage: "plus") } } }
             .sheet(isPresented: $creating) { NewKeySheet(refresh: refresh) }
         }
@@ -515,7 +527,7 @@ private struct NewKeySheet: View {
             Form {
                 if let key {
                     Section(L("API key created. Copy it now — it will not be shown again.")) {
-                        Text(key).font(.system(.body, design: .monospaced)).textSelection(.enabled)
+                        Text(key).monospaced().textSelection(.enabled)
                         Button(L("Copy")) { Clipboard.copy(key); app.toast(L("Copied")) }
                     }
                 } else {

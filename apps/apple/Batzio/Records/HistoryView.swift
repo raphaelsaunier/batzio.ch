@@ -9,16 +9,15 @@ struct HistorySection: View {
     @State private var undoing: HistoryEntry?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            SectionTitle(text: L("History"))
+        CellGroup(L("History")) {
             ForEach(entries) { entry in
                 HistoryRow(entry: entry) { undoing = entry }
             }
         }
-        .neuCard()
         .confirmationDialog(L("Undo this change?"), isPresented: Binding(get: { undoing != nil }, set: { if !$0 { undoing = nil } }), titleVisibility: .visible, presenting: undoing) { entry in
-            Button(L("Undo")) { Task { await undo(entry) } }
-            Button(L("Cancel"), role: .cancel) {}
+            // Not Undo and Cancel: French and Italian have one word for both.
+            Button(L("Yes")) { Task { await undo(entry) } }
+            Button(L("No"), role: .cancel) {}
         } message: { _ in
             Text(L("Puts the record back the way it was before this change (or removes what it created, or brings back what it deleted). Booked, issued or paid records are never rewritten."))
         }
@@ -43,41 +42,37 @@ private struct HistoryRow: View {
     private var automated: Bool { entry.actor?.automated ?? (entry.source != "ui" && entry.source != "app") }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: automated ? "cpu" : "person.fill")
-                .font(.system(size: 12, weight: .semibold))
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: automated ? "cpu" : "person")
+                .font(.title3)
                 .foregroundStyle(automated ? Color.bzPrimary : .secondary)
-                .frame(width: 28, height: 28)
-                .background(Circle().fill(automated ? Color.bzPrimary.opacity(0.12) : Color.secondary.opacity(0.1)))
+                .frame(width: 28)
                 .accessibilityLabel(automated ? L("Software") : L("Person"))
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(entry.title ?? entry.summary ?? entry.action).font(.bzBody(14, weight: .semibold))
-                    if let name = entry.actor?.name ?? entry.actor_name { Text(name).font(.bzBody(13)).foregroundStyle(.secondary) }
-                    if let source = entry.actor?.sourceLabel { ToneBadge(source, tone: .muted) }
-                }
-                Text([entry.when ?? Fmt.dateTime(entry.at), entry.device].compactMap { $0 }.joined(separator: " · "))
-                    .font(.bzBody(12))
+                Text(entry.title ?? entry.summary ?? entry.action)
+                Text([entry.actor?.name ?? entry.actor_name, entry.actor?.sourceLabel, entry.when ?? Fmt.dateTime(entry.at), entry.device].compactMap { $0 }.joined(separator: " · "))
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
                 ForEach(entry.provenance ?? [], id: \.self) { p in
-                    Text(p.detail.map { "\(p.label): \($0)" } ?? p.label).font(.bzBody(12)).foregroundStyle(.secondary)
+                    Text(p.detail.map { "\(p.label): \($0)" } ?? p.label).font(.footnote).foregroundStyle(.secondary)
                 }
                 if let undoneBy = entry.undo?.undoneBy {
-                    Text(L("Undone in entry #{id}", ["id": undoneBy])).font(.bzBody(12)).foregroundStyle(.secondary)
+                    Text(L("Undone in entry #{id}", ["id": undoneBy])).font(.footnote).foregroundStyle(.secondary)
                 }
                 ForEach(Array((entry.changes ?? []).prefix(6).enumerated()), id: \.offset) { _, change in
                     ChangeLine(change: change)
                 }
                 if (entry.changes?.count ?? 0) > 6 {
-                    Text(L("Show all {n} changes", ["n": entry.changes?.count ?? 0])).font(.bzBody(12)).foregroundStyle(.secondary)
+                    Text(L("Show all {n} changes", ["n": entry.changes?.count ?? 0])).font(.footnote).foregroundStyle(.secondary)
                 }
                 if entry.undo?.possible == true {
                     Button(L("Undo"), systemImage: "arrow.uturn.backward", action: onUndo)
-                        .buttonStyle(.neuCompact)
-                        .padding(.top, 2)
+                        .buttonStyle(.tinted)
+                        .padding(.top, 4)
                 }
             }
         }
+        .padding(.vertical, 12)
     }
 }
 
@@ -93,11 +88,11 @@ private struct ChangeLine: View {
             case "removed":
                 Text("− \(change.from ?? "")").strikethrough().foregroundStyle(Color.bzDestructive)
             default:
-                if let from = change.from { Text(from).strikethrough().foregroundStyle(Color.bzDestructive.opacity(0.8)) }
+                if let from = change.from { Text(from).strikethrough().foregroundStyle(Color.bzDestructive) }
                 Text("→ \(change.to ?? "–")").foregroundStyle(Color.bzSuccess)
             }
         }
-        .font(.bzBody(12))
+        .font(.footnote)
         .lineLimit(2)
     }
 }

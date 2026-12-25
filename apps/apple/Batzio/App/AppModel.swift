@@ -1,7 +1,7 @@
 import BatzioKit
 import Security
 import SwiftUI
-#if os(macOS) && DEBUG
+#if os(macOS)
 import AppKit
 #endif
 
@@ -32,9 +32,12 @@ final class AppModel {
     private(set) var token: String? = Keychain.get("token")
     var phase: Phase = .signedOut
     var bootstrap: Bootstrap?
-    var selection: String?
-    var path = NavigationPath()
+    var navigation = Navigation()
     var showBatzi = false
+    /// The downloaded file in the preview sheet.
+    var previewing: LocalFile?
+    /// Set by ⌘K until the "Tell Batzio" field on screen takes the cursor.
+    var wantsTell = false
     var toasts: [Toast] = []
     /// Bumped after changes so open screens reload.
     var revision = 0
@@ -100,7 +103,8 @@ final class AppModel {
         let parts = target.split(separator: ":").map(String.init)
         switch parts.first {
         case "today": go(.today)
-        case "batzi": showBatzi = true
+        case "batzi": openBatzi()
+        case "menu": push(.menu)
         case "reports": parts.count > 1 ? push(.report(parts[1])) : go(.reports(nil))
         case "settings": go(.settings(nil))
         case "record" where parts.count == 3: push(.record(parts[1], Int(parts[2]) ?? 0))
@@ -193,8 +197,7 @@ final class AppModel {
         prefs.user = nil
         prefs.companies = []
         bootstrap = nil
-        selection = nil
-        path = NavigationPath()
+        navigation = Navigation(compact: navigation.compact)
         batzi.reset()
         phase = .signedOut
     }
@@ -266,8 +269,7 @@ final class AppModel {
     func choose(_ company: Company) async {
         prefs.tenant = company.slug
         bootstrap = nil
-        selection = nil
-        path = NavigationPath()
+        navigation = Navigation(compact: navigation.compact)
         batzi.reset()
         phase = .loading
         await reload()
@@ -278,9 +280,7 @@ final class AppModel {
         do {
             let b: Bootstrap = try await api.get("/app/bootstrap", query: ["mode": prefs.mode])
             bootstrap = b
-            if selection == nil || !b.navigation.flatMap(\.items).contains(where: { $0.id == selection }) {
-                selection = b.navigation.first?.items.first?.id
-            }
+            if selectedItem == nil { navigation.selection = navItems.first?.id }
             phase = .ready
             revision += 1
             #if DEBUG
@@ -309,31 +309,133 @@ final class AppModel {
         await reload()
     }
 
+    /// The "Accountant goggles" switch.
+    var goggles: Binding<Bool> {
+        Binding(get: { self.isAccountant }, set: { on in Task { await self.setMode(on ? "accountant" : "simple") } })
+    }
+
     // MARK: Navigation
 
-    var selectedItem: NavItem? {
-        bootstrap?.navigation.flatMap(\.items).first { $0.id == selection }
+    /// Every destination of the sidebar.
+    var navItems: [NavItem] {
+        (bootstrap?.navigation ?? []).flatMap(\.items).filter { item in
+            // On this device there is nothing to connect to.
+            !(prefs.isOnDevice && item.target == .settings("api"))
+        }
     }
 
-    /// Opens a destination: top-level ones select the sidebar, the rest push.
+    var selectedItem: NavItem? { navItem(navigation.selection) }
+    func navItem(_ id: String?) -> NavItem? { navItems.first { $0.id == id } }
+
+    /// The destination behind a tab of the phone's tab bar, if this role may see it.
+    func navItem(for tab: PhoneTab) -> NavItem? {
+        guard let target = tab.target else { return nil }
+        return navItems.first { $0.target == target } ?? navItems.first { $0.leads(to: target) }
+    }
+
+    func isInTabBar(_ item: NavItem) -> Bool {
+        PhoneTab.allCases.contains { navItem(for: $0)?.id == item.id }
+    }
+
+    /// The list shown for a destination that has several (invoices, quotes, orders…).
+    func shownTarget(of item: NavItem) -> AppTarget { navigation.shown[item.id] ?? item.target }
+
+    /// Switches a destination to one of its related lists.
+    func show(_ target: AppTarget, in item: NavItem) {
+        if !navigation.compact, target != item.target, let own = navItems.first(where: { $0.target == target }) {
+            select(own.id)
+        } else {
+            navigation.shown[item.id] = target
+        }
+    }
+
+    func select(_ id: String?) {
+        guard let id, id != navigation.selection else { return }
+        navigation.selection = id
+        navigation.path = NavigationPath()
+        navigation.inspected = nil
+    }
+
+    /// Opens a destination: main ones select the sidebar or a tab, the rest push.
     func go(_ target: AppTarget) {
-        if let item = bootstrap?.navigation.flatMap(\.items).first(where: { $0.target == target || $0.tabs.contains { $0.target == target } }),
-           case .resource(_, nil, false) = target {
-            selection = item.id
-            path = NavigationPath()
+        navigation.inspected = nil
+        guard let item = navItems.first(where: { $0.target == target }) ?? navItems.first(where: { $0.leads(to: target) }) else {
+            navigation.path.append(target.route)
             return
         }
-        if let item = bootstrap?.navigation.flatMap(\.items).first(where: { $0.target == target }) {
-            selection = item.id
-            path = NavigationPath()
-            return
+        navigation.shown[item.id] = target
+        if !navigation.compact {
+            navigation.selection = item.id
+            navigation.path = NavigationPath()
+        } else if let tab = PhoneTab.allCases.first(where: { t in t.target == target || navItem(for: t)?.leads(to: target) ?? false }) {
+            if let own = navItem(for: tab) { navigation.shown[own.id] = target }
+            navigation.tab = tab
+            navigation.path = NavigationPath()
+        } else {
+            navigation.path.append(Route.section(item.id))
         }
-        path.append(target.route)
     }
 
-    func push(_ route: Route) { path.append(route) }
+    func push(_ route: Route) { navigation.path.append(route) }
 
     func open(_ ref: RecordRef) { push(.record(ref.resource, ref.id)) }
+
+    /// Batzi is a tab on the phone and a panel beside the books everywhere else.
+    func openBatzi() {
+        if navigation.compact { navigation.tab = .batzi } else { showBatzi = true }
+    }
+
+    /// Runs a record's workflow step and follows it to the record it made.
+    func perform(_ action: ActionDef, on resource: String, _ id: Int, input: Record, done: () async -> Void) async {
+        do {
+            let r: ActionResponse = try await api.send("POST", "/\(resource)/\(id)/\(action.name)", body: input)
+            if let m = r.message { toast(m) }
+            changed()
+            if let redirect = r.redirect { push(.record(redirect.resource, redirect.id)) } else { await done() }
+        } catch {
+            report(error)
+        }
+    }
+
+    /// Downloads a PDF or table and opens it: in its own app on the Mac, in a sheet elsewhere.
+    func preview(_ path: String, query: [String: String?] = [:]) async {
+        do {
+            let d = try await api.download(path, query: query)
+            let file = try LocalFile.write(d.data, name: d.filename)
+            #if os(macOS)
+            NSWorkspace.shared.open(file.url)
+            #else
+            previewing = file
+            #endif
+        } catch {
+            report(error)
+        }
+    }
+
+    /// Puts the cursor into "Tell Batzio"; pages without the bar open Batzi for it.
+    func tell() {
+        if !navigation.path.isEmpty { openBatzi() }
+        wantsTell = true
+    }
+
+    /// Carries the current place over when a window grows or shrinks past the tab bar.
+    func layoutChanged(compact: Bool) {
+        guard compact != navigation.compact else { return }
+        let path = navigation.path
+        if compact {
+            let item = selectedItem
+            let tab = PhoneTab.allCases.first { navItem(for: $0)?.id == item?.id }
+            navigation.compact = true
+            navigation.tab = tab ?? .today
+            navigation.path = path
+            if tab == nil, path.isEmpty, let item { navigation.path.append(Route.section(item.id)) }
+        } else {
+            let item = navItem(for: navigation.tab)
+            navigation.compact = false
+            navigation.path = path
+            if let item { navigation.selection = item.id }
+        }
+    }
 
     /// The web path of what is on screen, so Batzi knows the context.
     var currentPage: String {

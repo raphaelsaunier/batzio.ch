@@ -72,7 +72,7 @@ export default async function BankImportPage({ params }: { params: Promise<{ ten
               <div className="divide-y rounded-lg border">
                 {openPayments.length === 0 && <p className="p-3 text-sm text-muted-foreground">{t("No open payments. Schedule payments from booked supplier bills.")}</p>}
                 {openPayments.map((p) => (
-                  <Link key={p.id} href={`/${tenant}/outgoing_payments/${p.id}`} className="flex justify-between px-3 py-2 text-sm hover:bg-muted/50">
+                  <Link key={p.id} href={`/${tenant}/outgoing_payments/${p.id}`} className="flex justify-between px-3 py-2 text-sm hover:bg-accent">
                     <span>
                       {p.recipient_name} <span className="text-muted-foreground">· {formatDate(p.execution_date)}</span>
                     </span>

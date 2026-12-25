@@ -1,9 +1,9 @@
 import { BatziPanel, DropOverlay } from "@/components/batzi/batzi-panel";
 import { BatziProvider } from "@/components/batzi/batzi-provider";
-import { LocaleSwitcher } from "@/components/i18n/locale-switcher";
 import { CommandMenu } from "@/components/shell/command-menu";
 import { ExperimentBanner } from "@/components/shell/experiment-banner";
 import { AppSidebar } from "@/components/shell/app-sidebar";
+import { TellBatzio } from "@/components/shell/tell-batzio";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { buildNavigation } from "@batzio/server/navigation";
 import { can, ROLE_LABELS } from "@batzio/core/permissions";
@@ -50,13 +50,13 @@ export default async function TenantLayout({
         canUseGoggles={canUseGoggles}
         operator={isOperator(user)}
       />
-      <SidebarInset className="min-w-0 bg-transparent">
+      <SidebarInset className="min-w-0">
         <ExperimentBanner />
-        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 px-4 backdrop-blur-md md:px-6">
-          <SidebarTrigger className="-ml-1 rounded-lg" />
+        <header className="bg-background sticky top-0 z-20 flex h-16 shrink-0 items-center gap-2 px-4 md:px-6">
+          <SidebarTrigger className="-ml-2" />
           <CommandMenu tenant={tenant} sections={sections} />
           <OfflineBadge />
-          <LocaleSwitcher compact className="ml-auto hidden sm:inline-flex" />
+          <TellBatzio tenant={tenant} />
         </header>
         <div className="flex-1">{children}</div>
       </SidebarInset>

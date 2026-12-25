@@ -79,19 +79,24 @@ const colors = Object.entries(tokens.color).map(([name, v]) => ({
   dark: resolve(v.dark),
 }));
 
+/** The few colours that are Batzio's own on every platform. */
+const brand = tokens.native.map((name) => colors.find((c) => c.name === name) ?? fail(`native: unknown colour ${name}`));
+
+function fail(message) {
+  throw new Error(message);
+}
+
 // ---------------------------------------------------------------- outputs
 
 function css() {
   const remToCss = (px) => `${px / 16}rem`;
-  const shadowCss = (layers, inset) => layers.map(([x, y, blur, color]) => `${inset ? "inset " : ""}${x}px ${y}px ${blur}px var(--${color})`).join(", ");
   const scheme = (mode) => {
     const lines = [`  color-scheme: ${mode};`];
     for (const [name, v] of Object.entries(tokens.color)) {
       if (mode === "dark" && v.dark === v.light) continue;
       lines.push(`  --${name}: ${v[mode]};`);
     }
-    if (mode === "light") lines.push(`  --radius: ${remToCss(tokens.radius.base)};`, `  --radius-field: ${remToCss(tokens.radius.field)};`);
-    for (const [name, s] of Object.entries(tokens.shadow)) lines.push(`  --${name}: ${shadowCss(s[mode], s.inset)};`);
+    if (mode === "light") lines.push(`  --radius: ${remToCss(tokens.radius.base)};`, `  --radius-field: ${remToCss(tokens.radius.field)};`, `  --radius-card: ${remToCss(tokens.radius.card)};`);
     for (const [name, v] of Object.entries(tokens.css)) lines.push(`  --${name}: ${v[mode]};`);
     return lines.join("\n");
   };
@@ -106,12 +111,9 @@ function resolvedJson() {
     {
       $comment: HEADER,
       color: Object.fromEntries(colors.map((c) => [c.name, { light: c.light, dark: c.dark }])),
+      material: tokens.material,
+      winui: tokens.winui,
       radius: tokens.radius,
-      space: tokens.space,
-      font: tokens.font,
-      typescale: tokens.typescale,
-      shadow: tokens.shadow,
-      gradient: tokens.gradient,
     },
     null,
     2,
@@ -120,112 +122,50 @@ function resolvedJson() {
 
 function swift() {
   const rgba = (c) => `(${c.p3.join(", ")}, ${c.alpha})`;
-  const out = [`// ${HEADER}`, "", "import SwiftUI", "", "public extension Color {"];
-  for (const c of colors) {
-    out.push(`    /// ${c.light.oklch} · dark ${c.dark.oklch}`);
+  const out = [`// ${HEADER}`, "", "import SwiftUI", "", "/// Batzio's own colours. Surfaces, text and separators come from the system.", "public extension Color {"];
+  for (const c of brand) {
+    out.push(`    /// ${c.light.hex} · dark ${c.dark.hex}`);
     out.push(`    static let bz${pascal(c.name)} = Color.bzDynamic(light: ${rgba(c.light)}, dark: ${rgba(c.dark)})`);
   }
-  out.push("}", "", "public enum BZRadius {");
-  for (const [k, v] of Object.entries(tokens.radius)) out.push(`    public static let ${k === "2xl" ? "xxl" : camel(k)}: CGFloat = ${v}`);
-  out.push("}", "", "public enum BZSpace {");
-  for (const [k, v] of Object.entries(tokens.space)) out.push(`    public static let ${k === "2xl" ? "xxl" : camel(k)}: CGFloat = ${v}`);
-  out.push("}", "", "public enum BZTypeScale {");
-  for (const [k, v] of Object.entries(tokens.typescale)) out.push(`    public static let ${camel(k)}: CGFloat = ${v}`);
-  out.push("}", "", "public enum BZFontFamily {");
-  for (const [k, v] of Object.entries(tokens.font)) out.push(`    public static let ${camel(k)} = "${v.family}"`);
-  out.push("}", "", "public enum BZShadow {");
-  for (const [name, s] of Object.entries(tokens.shadow)) {
-    const layers = (mode) => s[mode].map(([x, y, blur, color]) => `.init(x: ${x}, y: ${y}, blur: ${blur}, color: .bz${pascal(color)})`).join(", ");
-    out.push(`    public static let ${camel(name)} = BZShadowSet(inset: ${!!s.inset}, light: [${layers("light")}], dark: [${layers("dark")}])`);
-  }
-  out.push("}", "", "public enum BZGradient {");
-  out.push(`    public static let metal: [Color] = [${tokens.gradient.metal.map((c) => `.bz${pascal(c)}`).join(", ")}]`);
   out.push("}", "");
   return out.join("\n");
 }
 
 function kotlin() {
   const argb = (c) => `Color(0x${c.argb.slice(1)})`;
-  const props = colors.map((c) => c.name);
   const out = [
     `// ${HEADER}`,
     "package ch.batzio.app.ui.theme",
     "",
+    "import androidx.compose.material3.darkColorScheme",
+    "import androidx.compose.material3.lightColorScheme",
     "import androidx.compose.ui.graphics.Color",
-    "import androidx.compose.ui.unit.dp",
-    "import androidx.compose.ui.unit.sp",
     "",
-    "/** Every colour token for one appearance. */",
+    "/** Batzio's own colours, next to the Material scheme that styles everything else. */",
     "data class BzScheme(",
-    ...props.map((p) => `    val ${camel(p)}: Color,`),
+    ...brand.map((c) => `    val ${camel(c.name)}: Color,`),
     ")",
     "",
   ];
   for (const mode of ["light", "dark"]) {
     out.push(`val Bz${pascal(mode)} = BzScheme(`);
-    for (const c of colors) out.push(`    ${camel(c.name)} = ${argb(c[mode])}, // ${c[mode].oklch}`);
+    for (const c of brand) out.push(`    ${camel(c.name)} = ${argb(c[mode])},`);
     out.push(")", "");
   }
-  out.push("object BzRadius {");
-  for (const [k, v] of Object.entries(tokens.radius)) out.push(`    val ${k === "2xl" ? "xxl" : camel(k)} = ${v}.dp`);
-  out.push("}", "", "object BzSpace {");
-  for (const [k, v] of Object.entries(tokens.space)) out.push(`    val ${k === "2xl" ? "xxl" : camel(k)} = ${v}.dp`);
-  out.push("}", "", "object BzTypeScale {");
-  for (const [k, v] of Object.entries(tokens.typescale)) out.push(`    val ${camel(k)} = ${v}.sp`);
-  out.push("}", "", "data class BzShadowLayer(val x: Float, val y: Float, val blur: Float, val color: (BzScheme) -> Color)");
-  out.push("data class BzShadowSet(val inset: Boolean, val light: List<BzShadowLayer>, val dark: List<BzShadowLayer>)", "", "object BzShadows {");
-  for (const [name, s] of Object.entries(tokens.shadow)) {
-    const layers = (mode) => s[mode].map(([x, y, blur, color]) => `BzShadowLayer(${x}f, ${y}f, ${blur}f) { it.${camel(color)} }`).join(", ");
-    out.push(`    val ${camel(name)} = BzShadowSet(${!!s.inset}, listOf(${layers("light")}), listOf(${layers("dark")}))`);
+  for (const mode of ["light", "dark"]) {
+    out.push(`/** Material 3 roles, ${mode}. */`, `val BzMaterial${pascal(mode)} = ${mode}ColorScheme(`);
+    for (const [role, v] of Object.entries(tokens.material)) out.push(`    ${role} = Color(0xFF${v[mode].slice(1)}),`);
+    out.push(")", "");
   }
-  out.push("}", "", "object BzGradient {");
-  out.push(`    fun metal(s: BzScheme) = listOf(${tokens.gradient.metal.map((c) => `s.${camel(c)}`).join(", ")})`);
-  out.push("}", "");
   return out.join("\n");
 }
-
-const WINUI_BRUSHES = {
-  ApplicationPageBackgroundThemeBrush: "background",
-  ButtonBackground: "neu-surface",
-  ButtonBackgroundPointerOver: "accent",
-  ButtonBackgroundPressed: "secondary",
-  ButtonForeground: "foreground",
-  ButtonForegroundPointerOver: "foreground",
-  ButtonForegroundPressed: "foreground",
-  ButtonBorderBrush: "border",
-  ButtonBorderBrushPointerOver: "border",
-  ButtonBorderBrushPressed: "border",
-  AccentButtonBackgroundPressed: "metal-to",
-  AccentButtonForeground: "primary-foreground",
-  AccentButtonForegroundPointerOver: "primary-foreground",
-  AccentButtonForegroundPressed: "primary-foreground",
-  NavigationViewDefaultPaneBackground: "sidebar",
-  NavigationViewExpandedPaneBackground: "sidebar",
-  NavigationViewContentBackground: "background",
-};
 
 function xaml() {
   const dict = (mode, key) => {
     const lines = [`        <ResourceDictionary x:Key="${key}">`];
-    for (const c of colors) {
+    for (const c of brand) {
       lines.push(`            <Color x:Key="Bz${pascal(c.name)}Color">${c[mode].argb}</Color>`);
       lines.push(`            <SolidColorBrush x:Key="Bz${pascal(c.name)}Brush" Color="${c[mode].argb}" />`);
-    }
-    const gradient = (key) => {
-      lines.push(`            <LinearGradientBrush x:Key="${key}" StartPoint="0,0" EndPoint="1,1">`);
-      tokens.gradient.metal.forEach((name, i, all) => {
-        const c = colors.find((x) => x.name === name);
-        lines.push(`                <GradientStop Color="${c[mode].argb}" Offset="${round(i / (all.length - 1), 2)}" />`);
-      });
-      lines.push("            </LinearGradientBrush>");
-    };
-    gradient("BzMetalBrush");
-    // WinUI lightweight styling: the stock controls pick up Batzio's colours.
-    const hex = (name) => colors.find((x) => x.name === name)[mode].argb;
-    for (const [key, token] of Object.entries(WINUI_BRUSHES)) lines.push(`            <SolidColorBrush x:Key="${key}" Color="${hex(token)}" />`);
-    for (const key of ["AccentButtonBackground", "AccentButtonBackgroundPointerOver"]) gradient(key);
-    for (const key of ["SystemAccentColor", "SystemAccentColorLight1", "SystemAccentColorLight2", "SystemAccentColorLight3", "SystemAccentColorDark1", "SystemAccentColorDark2", "SystemAccentColorDark3"]) {
-      lines.push(`            <Color x:Key="${key}">${hex("primary")}</Color>`);
     }
     lines.push("        </ResourceDictionary>");
     return lines.join("\n");
@@ -240,16 +180,9 @@ function xaml() {
     dict("light", "Light"),
     dict("dark", "Dark"),
     "    </ResourceDictionary.ThemeDictionaries>",
+    "    <!-- WinUI's own controls take their accent from these. -->",
   ];
-  for (const [k, v] of Object.entries(tokens.radius)) out.push(`    <x:Double x:Key="BzRadius${pascal(k === "2xl" ? "xxl" : k)}">${v}</x:Double>`);
-  out.push(`    <CornerRadius x:Key="BzCornerRadius">${tokens.radius.base}</CornerRadius>`);
-  out.push(`    <CornerRadius x:Key="BzCornerRadiusPill">${tokens.radius.pill}</CornerRadius>`);
-  for (const [k, v] of Object.entries(tokens.space)) out.push(`    <x:Double x:Key="BzSpace${pascal(k === "2xl" ? "xxl" : k)}">${v}</x:Double>`);
-  for (const [k, v] of Object.entries(tokens.typescale)) out.push(`    <x:Double x:Key="BzFontSize${pascal(k)}">${v}</x:Double>`);
-  for (const [k, v] of Object.entries(tokens.font)) {
-    const src = v.file ? `ms-appx:///Assets/Fonts/${v.file}#${v.family}` : v.family;
-    out.push(`    <FontFamily x:Key="Bz${pascal(k)}Font">${src}</FontFamily>`);
-  }
+  for (const [k, v] of Object.entries(tokens.winui)) out.push(`    <Color x:Key="${k}">#FF${v.slice(1)}</Color>`);
   out.push("</ResourceDictionary>", "");
   return out.join("\n");
 }

@@ -21,8 +21,6 @@
 
   <ItemGroup>
     <Content Include="Assets\**" />
-    <!-- Brand fonts live once in packages/tokens and ship with every app. -->
-    <Content Include="..\..\..\packages\tokens\fonts\font\*.ttf" Link="Assets\Fonts\%(Filename)%(Extension)" />
     <Manifest Include="$(ApplicationManifest)" />
   </ItemGroup>
 

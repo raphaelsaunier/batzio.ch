@@ -35,10 +35,9 @@ object FieldText {
 
     fun isEmpty(value: JsonElement?): Boolean = value.isNull || value.display.isEmpty() && value.arr.isNullOrEmpty() && value.num == null
 
-    /** Fields grouped into form sections, in definition order. */
-    fun sections(fields: List<FieldDef>): List<Pair<String?, List<FieldDef>>> {
-        val out = linkedMapOf<String?, MutableList<FieldDef>>()
-        for (f in fields) out.getOrPut(f.section) { mutableListOf() }.add(f)
-        return out.map { it.key to it.value }
+    /** Fields grouped under their section's title; a section runs until the next one starts. */
+    fun sections(fields: List<FieldDef>, shown: (FieldDef) -> Boolean): List<Pair<String?, List<FieldDef>>> {
+        var title: String? = null
+        return fields.map { f -> title = f.section ?: title; title to f }.filter { shown(it.second) }.groupBy({ it.first }, { it.second }).toList()
     }
 }

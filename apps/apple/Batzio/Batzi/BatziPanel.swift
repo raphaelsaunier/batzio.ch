@@ -4,35 +4,46 @@ import SwiftUI
 
 struct BatziPanel: View {
     @Environment(AppModel.self) private var app
-    @State private var text = ""
     @State private var importing = false
     @State private var photos: [PhotosPickerItem] = []
     #if os(iOS)
     @State private var scanning = false
     #endif
-    @FocusState private var focused: Bool
 
     private var batzi: BatziModel { app.batzi }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            Divider()
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 14) {
-                        if batzi.messages.isEmpty { intro }
-                        ForEach(batzi.messages) { MessageView(message: $0).id($0.id) }
-                    }
-                    .padding()
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 16) {
+                    if batzi.messages.isEmpty { intro }
+                    ForEach(batzi.messages) { MessageView(message: $0).id($0.id) }
                 }
-                .onChange(of: batzi.messages.last?.text) {
-                    if let last = batzi.messages.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
-                }
+                .padding(16)
             }
-            composer
+            .keyboardLeavesOnScroll()
+            .onChange(of: batzi.messages.last?.text) {
+                if let last = batzi.messages.last { withAnimation { proxy.scrollTo(last.id, anchor: .bottom) } }
+            }
         }
-        .background(Color.bzBackground)
+        .bzBar(edge: .bottom) { composer }
+        #if os(macOS)
+        .bzBar(edge: .top) {
+            HStack {
+                Image("CoinFront").resizable().scaledToFit().frame(width: 22, height: 22).accessibilityHidden(true)
+                Text(verbatim: "Batzi").font(.headline)
+                Spacer()
+                history.menuStyle(.borderlessButton).labelStyle(.iconOnly).fixedSize()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        }
+        #else
+        .bzPage()
+        .navigationTitle(Text(verbatim: "Batzi"))
+        .inlineTitle()
+        .toolbar { ToolbarItem(placement: .bzTrailing) { history } }
+        #endif
         .fileImporter(isPresented: $importing, allowedContentTypes: dropTypes, allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
             let files = ItemLoader.uploads(from: urls)
@@ -62,111 +73,116 @@ struct BatziPanel: View {
         }
     }
 
-    private var header: some View {
-        HStack {
-            Image("CoinFront").resizable().frame(width: 28, height: 28)
-            Text("Batzi").font(.bzDisplay(20))
-            Spacer()
-            Menu {
-                Button(L("New chat"), systemImage: "plus") { batzi.newChat() }
-                if !batzi.threads.isEmpty {
-                    Section(L("Recent")) {
-                        ForEach(batzi.threads.prefix(12)) { t in
-                            Button(t.title) { Task { await batzi.load(thread: t.id) } }
-                        }
+    private var history: some View {
+        Menu {
+            Button(L("New chat"), systemImage: "plus") { batzi.newChat() }
+            if !batzi.threads.isEmpty {
+                Section(L("Recent")) {
+                    ForEach(batzi.threads.prefix(12)) { t in
+                        Button(t.title) { Task { await batzi.load(thread: t.id) } }
                     }
                 }
-            } label: {
-                Image(systemName: "clock.arrow.circlepath")
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .task { await batzi.loadThreads() }
+        } label: {
+            Label(L("Recent"), systemImage: "clock.arrow.circlepath")
         }
-        .padding(.horizontal)
-        .padding(.vertical, 10)
+        .task { await batzi.loadThreads() }
     }
 
     private var intro: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(L("Hi, I’m Batzi.")).font(.bzDisplay(22))
-            Text(L("Tell me what happened, drop a receipt or ask about your numbers. I keep the books, you keep your sanity.")).font(.bzBody(14)).foregroundStyle(.secondary)
-            FlowLayout {
+        VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(L("Hi, I’m Batzi.")).font(.title2.bold())
+                Text(L("Tell me what happened, drop a receipt or ask about your numbers. I keep the books, you keep your sanity.")).foregroundStyle(.secondary)
+            }
+            CellGroup {
                 ForEach(app.bootstrap?.examples ?? [], id: \.self) { e in
-                    Button(e) { text = e; focused = true }.buttonStyle(.neuCompact)
+                    RowButton(chevron: false) {
+                        batzi.draft = e
+                        app.wantsTell = true
+                    } content: {
+                        Text(e).multilineTextAlignment(.leading)
+                    }
                 }
             }
             if !(app.bootstrap?.agent ?? false) {
-                Label(L("Batzi needs an Anthropic API key on the server before it can chat. Quick sentences and file drops still work."), systemImage: "key")
-                    .font(.bzBody(13))
-                    .foregroundStyle(Color.bzWarning)
+                Label(BatziModel.unavailable(onDevice: app.prefs.isOnDevice), systemImage: app.prefs.isOnDevice ? "wifi.slash" : "key")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
         }
-        .neuCard()
     }
 
     private var composer: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
+            if let plan = batzi.plan { PlanView(plan: plan).padding(.horizontal, 6).padding(.top, 8) }
             if !batzi.attachments.isEmpty || batzi.uploading {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
                         ForEach(batzi.attachments) { f in
-                            Label(f.name, systemImage: "paperclip").font(.bzBody(12)).padding(.horizontal, 8).padding(.vertical, 4).background(Capsule().fill(Color.bzSecondary))
+                            Label(f.name, systemImage: "paperclip")
+                                .font(.footnote)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(Color.bzAccent, in: .capsule)
+                                .foregroundStyle(Color.bzAccentForeground)
                         }
                         if batzi.uploading { ProgressView().controlSize(.small) }
                     }
                 }
             }
-            HStack(alignment: .bottom, spacing: 8) {
+            HStack(alignment: .bottom, spacing: 4) {
                 Menu {
                     Button(L("Choose files"), systemImage: "doc") { importing = true }
                     #if os(iOS)
                     if DocumentScanner.isAvailable { Button(L("Scan a document"), systemImage: "doc.viewfinder") { scanning = true } }
                     #endif
                 } label: {
-                    Image(systemName: "paperclip").font(.title3)
+                    Label(L("Attach files"), systemImage: "paperclip").modifier(ComposerIcon())
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
+                .menuStyle(.button)
+                .menuIndicator(.hidden)
                 PhotosPicker(selection: $photos, maxSelectionCount: 10, matching: .images) {
-                    Image(systemName: "photo").font(.title3)
+                    Image(systemName: "photo").modifier(ComposerIcon())
+                        .accessibilityLabel(L("Photos"))
                 }
-                .buttonStyle(.plain)
-                TextField(L("Ask Batzi anything…"), text: $text, axis: .vertical)
-                    .lineLimit(1...6)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($focused)
-                    .onSubmit(send)
-                Button(action: send) { Image(systemName: "arrow.up.circle.fill").font(.title2) }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Color.bzPrimary)
-                    .disabled(batzi.working || (text.trimmingCharacters(in: .whitespaces).isEmpty && batzi.attachments.isEmpty))
-                    .keyboardShortcut(.return, modifiers: .command)
+                TellField()
             }
+            .buttonStyle(.plain)
         }
-        .padding()
+        .padding(6)
+        .bzFloating(in: .rect(cornerRadius: 24, style: .continuous))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .animation(.snappy, value: batzi.plan)
     }
+}
 
-    private func send() {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty || !batzi.attachments.isEmpty, !batzi.working else { return }
-        text = ""
-        Task { await batzi.send(t) }
+private struct ComposerIcon: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .labelStyle(.iconOnly)
+            .foregroundStyle(.secondary)
+            #if os(macOS)
+            .frame(width: 28, height: 28)
+            #else
+            .frame(width: 40, height: 36)
+            #endif
+            .contentShape(.rect)
     }
 }
 
 private struct MessageView: View {
-    @Environment(AppModel.self) private var app
     let message: BatziModel.Message
 
+    private var mine: Bool { message.role == "user" }
+
     var body: some View {
-        VStack(alignment: message.role == "user" ? .trailing : .leading, spacing: 6) {
+        VStack(alignment: mine ? .trailing : .leading, spacing: 6) {
             if !message.updates.isEmpty && message.streaming {
-                Label(message.updates.last ?? "", systemImage: "gearshape.2").font(.bzBody(12)).foregroundStyle(.secondary)
+                Label(message.updates.last ?? "", systemImage: "gearshape.2").font(.footnote).foregroundStyle(.secondary)
             }
-            if !message.files.isEmpty {
-                ForEach(message.files) { Label($0.name, systemImage: "paperclip").font(.bzBody(12)).foregroundStyle(.secondary) }
-            }
+            ForEach(message.files) { Label($0.name, systemImage: "paperclip").font(.footnote).foregroundStyle(.secondary) }
             if !message.text.isEmpty || message.streaming {
                 Group {
                     if message.text.isEmpty { ProgressView().controlSize(.small) } else {
@@ -174,20 +190,18 @@ private struct MessageView: View {
                             .textSelection(.enabled)
                     }
                 }
-                .font(.bzBody(15))
+                .foregroundStyle(mine ? Color.bzPrimaryForeground : Color.primary)
                 .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .fill(message.role == "user" ? Color.bzPrimary.opacity(0.14) : Color.bzCard)
-                )
+                .padding(.vertical, 9)
+                .background(mine ? Color.bzPrimary : Color.bzCell, in: .rect(cornerRadius: 18, style: .continuous))
             }
             ForEach(message.tools) { ToolOutcomeView(tool: $0) }
             if message.refused {
-                Text(L("Batzi declined this one.")).font(.bzBody(12)).foregroundStyle(.secondary)
+                Text(L("Batzi declined this one.")).font(.footnote).foregroundStyle(.secondary)
             }
         }
-        .frame(maxWidth: .infinity, alignment: message.role == "user" ? .trailing : .leading)
+        .padding(mine ? .leading : .trailing, 32)
+        .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
     }
 }
 
@@ -197,23 +211,25 @@ private struct ToolOutcomeView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
+            Label {
+                Text(tool.title).font(.headline)
+            } icon: {
                 Image(systemName: tool.pending ?? false ? "hand.raised.fill" : tool.ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
                     .foregroundStyle(tool.pending ?? false ? Color.bzWarning : tool.ok ? Color.bzSuccess : Color.bzDestructive)
-                Text(tool.title).font(.bzBody(13, weight: .semibold))
             }
-            if let summary = tool.summary { Text(summary).font(.bzBody(13)).foregroundStyle(.secondary) }
-            HStack {
-                if let record = tool.record {
-                    Button(record.label ?? L("Open")) { app.open(record) }.buttonStyle(.neuCompact)
-                }
+            if let summary = tool.summary { Text(summary).font(.subheadline).foregroundStyle(.secondary) }
+            FlowLayout {
                 if tool.pending ?? false {
-                    Button(L("Yes, do it")) { Task { await app.batzi.confirm(tool, approve: true) } }.buttonStyle(NeuButtonStyle(prominent: true, compact: true))
-                    Button(L("No")) { Task { await app.batzi.confirm(tool, approve: false) } }.buttonStyle(.neuCompact)
+                    Button(L("Yes, do it")) { Task { await app.batzi.confirm(tool, approve: true) } }.buttonStyle(.filled)
+                    Button(L("No")) { Task { await app.batzi.confirm(tool, approve: false) } }.buttonStyle(.tinted)
+                }
+                if let record = tool.record {
+                    Button(record.label ?? L("Open")) { app.open(record) }.buttonStyle(.tinted)
                 }
             }
         }
-        .padding(12)
-        .neuCard(cornerRadius: 14, padding: 0)
+        .padding(BZLayout.cellInset)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .bzCell()
     }
 }

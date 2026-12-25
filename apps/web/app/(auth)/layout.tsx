@@ -22,27 +22,26 @@ export default async function AuthLayout({ children }: { children: React.ReactNo
   const t = await getT();
   return (
     <div className="grid min-h-svh lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-      <aside className="bg-metal relative hidden overflow-hidden p-12 text-white lg:flex lg:flex-col">
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_left,oklch(1_0_0/0.25),transparent_55%)]" />
-        <picture className="pointer-events-none absolute -right-28 -bottom-28 block size-[30rem] rotate-[-12deg] opacity-25 drop-shadow-2xl">
+      <aside className="bg-hero text-hero-foreground sticky top-0 hidden h-svh p-12 lg:flex lg:flex-col">
+        <Link href="/">
+          <Brand />
+        </Link>
+        <picture className="my-10 flex min-h-0 flex-1 items-center">
           <source type="image/avif" srcSet="/brand/coin-back-720.avif" />
           <source type="image/webp" srcSet="/brand/coin-back-720.webp" />
-          <img src="/brand/coin-back-720.png" alt="" className="size-full" />
+          <img src="/brand/coin-back-720.png" alt="" className="h-full max-h-[24rem] min-h-0 w-auto max-w-full object-contain" />
         </picture>
-        <Link href="/" className="relative">
-          <Brand tone="inverted" />
-        </Link>
-        <div className="relative mt-auto max-w-md space-y-6">
+        <div className="max-w-md space-y-6">
           <h2 lang="en" className="font-display text-3xl leading-tight font-bold tracking-tight">Accounting, Sweet!</h2>
-          <ul className="space-y-3 text-sm text-white/85">
+          <ul className="space-y-3 text-sm text-hero-foreground">
             {POINTS.map((p) => (
               <li key={p} className="flex gap-3">
-                <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-white/80" />
+                <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-hero-line" />
                 {t(p)}
               </li>
             ))}
           </ul>
-          <p className="text-xs text-white/60">{t("Every company runs on its own isolated database.")}</p>
+          <p className="text-xs text-hero-muted">{t("Every company runs on its own isolated database.")}</p>
         </div>
       </aside>
       <main className="relative flex flex-col">

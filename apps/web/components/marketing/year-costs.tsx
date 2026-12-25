@@ -17,7 +17,7 @@ export async function YearCosts() {
     [t("50 users"), t("On request"), t("On request"), "CHF 600.–"],
   ];
   return (
-    <div className="neu-card overflow-x-auto">
+    <div className="panel overflow-x-auto">
       <table className="w-full min-w-[34rem] text-left text-sm">
         <thead className="text-muted-foreground border-b text-xs">
           <tr>

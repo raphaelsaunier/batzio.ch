@@ -12,6 +12,7 @@ struct CoinView: View {
     @State private var lift: CGFloat = 0
     @State private var tilt: Double = 0
     @State private var landed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -29,7 +30,11 @@ struct CoinView: View {
         .onTapGesture { flip() }
         .accessibilityLabel("Batzio")
         .task {
-            guard autoplay else { landed = true; return }
+            guard autoplay, !reduceMotion else {
+                landed = true
+                onLanded?()
+                return
+            }
             try? await Task.sleep(for: .milliseconds(250))
             withAnimation(.timingCurve(0.15, 0.7, 0.25, 1, duration: 2.4)) { angle = 360 * 5 }
             withAnimation(.easeOut(duration: 0.9)) { lift = size * 0.45; tilt = 18 }
@@ -42,7 +47,7 @@ struct CoinView: View {
     }
 
     private func flip() {
-        withAnimation(.spring(duration: 0.8, bounce: 0.3)) { angle += 180 }
+        withAnimation(reduceMotion ? nil : .spring(duration: 0.8, bounce: 0.3)) { angle += 180 }
     }
 }
 
@@ -89,27 +94,29 @@ private struct CoinFace: View, Animatable {
 
 /// “Accounting Suite” gets crossed out and becomes “Accounting, Sweet!”.
 struct CoinTagline: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var phase = 0
 
     var body: some View {
         ZStack {
             Text(verbatim: "Accounting Suite")
-                .font(.bzDisplay(28, weight: .semibold))
+                .font(.title.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .overlay(alignment: .leading) {
                     GeometryReader { g in
-                        Capsule().fill(Color.bzCoral).frame(width: phase >= 2 ? g.size.width : 0, height: 3).position(x: (phase >= 2 ? g.size.width : 0) / 2, y: g.size.height / 2)
+                        Capsule().fill(Color.bzDestructive).frame(width: phase >= 2 ? g.size.width : 0, height: 3).position(x: (phase >= 2 ? g.size.width : 0) / 2, y: g.size.height / 2)
                     }
                 }
                 .opacity(phase >= 1 && phase < 3 ? 1 : 0)
                 .offset(y: phase >= 3 ? -14 : 0)
             Text(verbatim: "Accounting, Sweet!")
-                .font(.bzDisplay(30))
-                .foregroundStyle(LinearGradient(colors: BZGradient.metal, startPoint: .leading, endPoint: .trailing))
+                .font(.title.bold())
+                .foregroundStyle(Color.bzPrimary)
                 .opacity(phase >= 3 ? 1 : 0)
                 .scaleEffect(phase >= 3 ? 1 : 0.8)
         }
         .task {
+            if reduceMotion { phase = 3; return }
             try? await Task.sleep(for: .milliseconds(2600))
             withAnimation(.easeOut(duration: 0.5)) { phase = 1 }
             try? await Task.sleep(for: .milliseconds(900))

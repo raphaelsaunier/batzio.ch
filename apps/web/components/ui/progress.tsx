@@ -15,14 +15,14 @@ function Progress({
   return (
     <ProgressPrimitive
       className={cn(
-        "relative flex h-1 w-full items-center overflow-x-hidden rounded-full bg-muted",
+        "relative flex h-1.5 w-full items-center overflow-x-hidden rounded-full bg-secondary",
         className
       )}
       {...props}
     >
       <ProgressTrack className="size-full">
         {/* The part sets the width inline from the value; w-0 keeps an indeterminate bar empty. */}
-        <ProgressIndicator className="h-full w-0 bg-primary transition-all" />
+        <ProgressIndicator className="h-full w-0 rounded-full bg-primary transition-all" />
       </ProgressTrack>
     </ProgressPrimitive>
   )

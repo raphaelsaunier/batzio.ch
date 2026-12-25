@@ -141,7 +141,8 @@ const common = {
   }),
   cancel: (statuses: string[]): ActionDef => ({
     name: "cancel",
-    label: "Cancel",
+    // Not just "Cancel": that is also the button that closes the question.
+    label: "Cancel document",
     description: "Cancels the document and reverses any booking.",
     icon: "Ban",
     variant: "destructive",
@@ -327,7 +328,7 @@ const KINDS: KindConfig[] = [
     dueLabel: "Due date",
     actions: [
       common.issue("Issue", "Finalises and books the invoice (receivables / revenue / VAT).", "Invoice issued and booked."),
-      common.markSent(),
+      // First once the invoice is out: the money is what everyone waits for.
       {
         name: "record_payment",
         label: "Record payment",
@@ -347,6 +348,7 @@ const KINDS: KindConfig[] = [
           return { message: "Payment recorded." };
         },
       },
+      common.markSent(),
       {
         name: "delete_payment",
         label: "Delete payment",

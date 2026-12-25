@@ -1,7 +1,7 @@
 "use client";
 
-/** Tiny dependency-free confetti burst in metallic blues, silver and a little gold. */
-const COLORS = ["#2f5f8f", "#5b8bb8", "#9cc0e4", "#c9d6e3", "#f2c94c", "#ffffff"];
+/** Tiny dependency-free confetti burst in steel blues and a little gold. */
+const COLORS = ["#1d3c63", "#2c568a", "#8fb7ea", "#d3e3f7", "#f2c94c"];
 
 export function confetti(options: { x?: number; y?: number; count?: number } = {}) {
   if (typeof window === "undefined" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;

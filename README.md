@@ -246,9 +246,9 @@ flowchart LR
 | Swiss logic (VAT, QR-bill, IBAN, payroll, maths, quick parser) | `packages/core` | imported | API / local bundle | API / local bundle | API / local bundle |
 | Engine (storage, resources, REST, MCP, agent, reports) | `packages/server` | imported | API / local bundle | API / local bundle | API / local bundle |
 | Translations EN/DE/FR/IT | `packages/i18n` | `t("…")` | `L("…")` ← `strings.json` | `L("…")` ← `assets/strings.json` | `L("…")` ← embedded `strings.json` |
-| Design tokens (light/dark, radii, spacing, type, shadows) | `packages/tokens/tokens.json` | `tokens.css` | `Tokens.swift` | `Tokens.kt` | `Tokens.xaml` |
+| Design tokens (steel blue, status colours, light/dark, radii) | `packages/tokens/tokens.json` | `tokens.css` | `Tokens.swift` | `Tokens.kt` | `Tokens.xaml` |
 | Icons | `packages/tokens/icons.json` | lucide | SF Symbols | Material | Segoe Fluent |
-| Fonts (Bricolage Grotesque, Inter — OFL) | `packages/tokens/fonts` | Google Fonts | bundled | `res/font` | bundled |
+| Fonts | the platform's own | Bricolage Grotesque, Inter (Google Fonts) | San Francisco | Roboto | Segoe UI Variable |
 | Brand art (coin, app icons) | `apps/web/public/brand` | as is | asset catalog | adaptive icon, drawables | tiles, splash |
 
 `pnpm gen` regenerates every platform file and the on-device bundle (`pnpm brand` re-renders icons); CI enforces `pnpm check:gen` and full translation coverage across TypeScript, Swift, Kotlin, and C#.
@@ -406,7 +406,7 @@ docs/                     README assets
 packages/
   core/                   pure Swiss logic: money, format, calc/, swiss/, quick/parse, permissions
   i18n/                   catalog (EN/DE/FR/IT), glossary, runtime, React bindings, native generator
-  tokens/                 tokens.json, icons.json, fonts; generators for CSS, Swift, Kotlin, XAML and app icons
+  tokens/                 tokens.json, icons.json; generators for CSS, Swift, Kotlin, XAML and app icons
   server/                 data layer, auth, CRUD engine, domain services, resources/, api/, mcp/, agent/,
                           compat/, importer, reports, admin, PDF, XLSX, audit, history, duplicates · tests/
   local/                  bundled engine for on-device mode · bundle/ (generated) · tests/

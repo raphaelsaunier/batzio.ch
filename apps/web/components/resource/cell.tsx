@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { formatAmount, formatDate, formatDateTime, formatDecimal, formatDuration } from "@batzio/core/format";
 import { optionFor, type Labels } from "@batzio/server/resources/client";
-import { TONE_CLASSES } from "@/lib/tones";
+import { TONE_BADGE } from "@/lib/tones";
 import type { FieldDef } from "@batzio/server/resources/types";
 import { formatIban } from "@batzio/core/swiss/iban";
 import { cn } from "@/lib/utils";
@@ -16,7 +16,7 @@ export function StatusBadge({ field, value, className }: { field?: FieldDef; val
   const option = optionFor(field, value);
   if (!option) return value ? <Badge variant="outline">{String(value)}</Badge> : null;
   return (
-    <Badge variant="outline" className={cn("font-medium", TONE_CLASSES[option.tone ?? "neutral"], className)}>
+    <Badge variant={TONE_BADGE[option.tone ?? "neutral"]} className={className}>
       {option.label}
     </Badge>
   );
@@ -53,7 +53,7 @@ export function CellValue({
     case "enum":
       return <StatusBadge field={field} value={value} />;
     case "iban":
-      return <span className="font-mono text-xs whitespace-nowrap">{formatIban(String(value))}</span>;
+      return <span className="num whitespace-nowrap">{formatIban(String(value))}</span>;
     case "color":
       return (
         <span className="inline-flex items-center gap-2">
@@ -93,7 +93,7 @@ export function CellValue({
     case "text":
       return <span className="line-clamp-2 whitespace-pre-line">{String(value)}</span>;
     default:
-      if (field.format === "code") return <span className="font-mono text-xs whitespace-nowrap">{String(value)}</span>;
+      if (field.format === "code") return <span className="num whitespace-nowrap">{String(value)}</span>;
       if (field.format === "strong") return <span className="font-medium text-foreground">{String(value)}</span>;
       return <span>{String(value)}</span>;
   }

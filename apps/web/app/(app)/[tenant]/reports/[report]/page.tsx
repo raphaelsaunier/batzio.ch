@@ -107,7 +107,7 @@ async function StatementView({ report, tenant }: { report: Report; tenant: strin
       )}
       {report.sections.map((s) => (
         <Card key={s.title} className="gap-0 overflow-hidden py-0">
-          <div className="flex items-center justify-between bg-muted/50 px-4 py-2.5">
+          <div className="flex items-center justify-between bg-muted px-4 py-2.5">
             <span className="text-sm font-semibold">
               <Term label={s.title}>{t(s.title)}</Term>
             </span>
@@ -130,7 +130,7 @@ async function StatementView({ report, tenant }: { report: Report; tenant: strin
                 style={{ paddingLeft: `calc(1rem + ${l.level} * var(--indent))` }}
               >
                 <span className="flex min-w-0 items-baseline gap-2 sm:gap-3">
-                  {l.number && <span className="w-9 sm:w-12 shrink-0 font-mono text-xs text-muted-foreground">{l.number}</span>}
+                  {l.number && <span className="w-9 sm:w-12 shrink-0 num text-muted-foreground">{l.number}</span>}
                   {l.accountId ? (
                     <Link className="min-w-0 hover:text-primary hover:underline sm:truncate" href={`/${tenant}/reports/ledger?account=${l.accountId}&from=${report.period.from ?? `${report.period.to.slice(0, 4)}-01-01`}&to=${report.period.to}`}>
                       {l.label}
@@ -153,7 +153,7 @@ async function StatementView({ report, tenant }: { report: Report; tenant: strin
         </Card>
       ))}
       {report.result && (
-        <div className="flex items-center justify-between rounded-xl bg-metal px-5 py-3 text-white">
+        <div className="flex items-center justify-between rounded-lg bg-hero px-5 py-3 text-hero-foreground">
           <span className="font-semibold">
             <Term label={report.result.label}>{t(report.result.label)}</Term>
           </span>
@@ -206,7 +206,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
         <>
           <div className="flex items-center gap-2 text-sm">
             {r.balanced ? (
-              <Badge variant="outline" className="border-success/30 bg-success/10 text-success">
+              <Badge variant="outline" className="border-transparent bg-success-soft text-success">
                 <CheckCircle2 /> {t("Balanced")}
               </Badge>
             ) : (
@@ -237,7 +237,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
       content = (
         <Card className="overflow-hidden py-0">
           <Table>
-            <TableHeader className="bg-muted/50">
+            <TableHeader>
               <TableRow>
                 <TableHead><Term label="Account">{t("Account")}</Term></TableHead>
                 <TableHead><Term label="Name">{t("Name")}</Term></TableHead>
@@ -251,7 +251,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
               {!r.rows.length && <Nothing span={6}>{t("Nothing was booked in this period.")}</Nothing>}
               {r.rows.map((row) => (
                 <TableRow key={row.id}>
-                  <TableCell className="font-mono text-xs">{row.number}</TableCell>
+                  <TableCell className="num">{row.number}</TableCell>
                   <TableCell>
                     <Link className="hover:text-primary hover:underline" href={`/${tenant}/reports/ledger?account=${row.id}&from=${from}&to=${to}`}>
                       {row.name}
@@ -285,7 +285,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
         <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
           <Card className="overflow-hidden py-0">
             <Table>
-              <TableHeader className="bg-muted/50">
+              <TableHeader>
                 <TableRow>
                   <TableHead className="w-16"><Term label="Digit">{t("Digit")}</Term></TableHead>
                   <TableHead><Term label="Description">{t("Description")}</Term></TableHead>
@@ -296,7 +296,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
               <TableBody>
                 {vatFormRows(r.digits, r.method).map(({ digit, label, base, tax, total }) => (
                   <TableRow key={digit} className={cn(total && "bg-accent/40 font-semibold")}>
-                    <TableCell className="font-mono">{digit}</TableCell>
+                    <TableCell className="num">{digit}</TableCell>
                     <TableCell className="whitespace-normal">{t(label)}</TableCell>
                     <TableCell className="text-right">{base !== null && <Num v={base} strong={total} />}</TableCell>
                     <TableCell className="text-right">{tax !== null && <Num v={tax} strong={total} />}</TableCell>
@@ -314,7 +314,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
               {r.lines.map((l) => (
                 <div key={l.tax_id} className="flex items-center justify-between gap-3 text-sm">
                   <span className="min-w-0">
-                    <span className="font-mono text-xs">{l.code}</span> <span className="text-muted-foreground">{l.name}</span>
+                    <span className="num">{l.code}</span> <span className="text-muted-foreground">{l.name}</span>
                   </span>
                   <span className="shrink-0 text-right">
                     <Num v={l.tax} strong /> <span className="text-xs text-muted-foreground">{t("on {amount}", { amount: formatAmount(l.base) })}</span>
@@ -359,7 +359,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
           <>
           <Card className="overflow-hidden py-0">
             <Table>
-              <TableHeader className="bg-muted/50">
+              <TableHeader>
                 <TableRow>
                   <TableHead><Term label="Date">{t("Date")}</Term></TableHead>
                   <TableHead className="max-md:hidden"><Term label="Reference">{t("Reference")}</Term></TableHead>
@@ -383,13 +383,13 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
                   <TableRow key={row.posting_id}>
                     <TableCell className="num whitespace-nowrap">{formatDate(row.date)}</TableCell>
                     <TableCell className="max-md:hidden">
-                      <Link className="font-mono text-xs hover:text-primary hover:underline" href={`/${tenant}/journal_entries/${row.entry_id}`}>
+                      <Link className="num hover:text-primary hover:underline" href={`/${tenant}/journal_entries/${row.entry_id}`}>
                         {row.ref_nr}
                       </Link>
                     </TableCell>
                     <TableCell className="max-w-72 max-md:whitespace-normal max-md:wrap-anywhere md:truncate" title={row.description ?? undefined}>{row.description}</TableCell>
                     <TableCell className="max-w-56 truncate text-muted-foreground max-md:hidden" title={row.contra ?? undefined}>{row.contra}</TableCell>
-                    <TableCell className="font-mono text-xs max-md:hidden">{row.tax_code}</TableCell>
+                    <TableCell className="num max-md:hidden">{row.tax_code}</TableCell>
                     <TableCell className="text-right max-md:hidden">{row.debit ? <Num v={row.debit} /> : null}</TableCell>
                     <TableCell className="text-right max-md:hidden">{row.credit ? <Num v={row.credit} /> : null}</TableCell>
                     <TableCell className="text-right">
@@ -442,7 +442,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
         <>
         <Card className="overflow-hidden py-0">
           <Table>
-            <TableHeader className="bg-muted/50">
+            <TableHeader>
               <TableRow>
                 <TableHead><Term label="Date">{t("Date")}</Term></TableHead>
                 <TableHead className="max-md:hidden"><Term label="Ref.">{t("Ref.")}</Term></TableHead>
@@ -462,7 +462,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
                       <TableCell className="num align-top whitespace-nowrap">{i === 0 ? formatDate(e.date) : ""}</TableCell>
                       <TableCell className="max-md:hidden">
                         {i === 0 && (
-                          <Link className="font-mono text-xs hover:text-primary hover:underline" href={`/${tenant}/journal_entries/${e.id}`}>
+                          <Link className="num hover:text-primary hover:underline" href={`/${tenant}/journal_entries/${e.id}`}>
                             {e.ref_nr}
                           </Link>
                         )}
@@ -481,7 +481,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
                       </TableCell>
                       <TableCell className="max-w-48 truncate text-xs max-md:hidden" title={l.debit}>{l.debit}</TableCell>
                       <TableCell className="max-w-48 truncate text-xs max-md:hidden" title={l.credit}>{l.credit}</TableCell>
-                      <TableCell className="font-mono text-xs max-md:hidden">{l.tax}</TableCell>
+                      <TableCell className="num max-md:hidden">{l.tax}</TableCell>
                       <TableCell className="text-right align-top"><Num v={l.amount} /></TableCell>
                     </TableRow>
                   )),
@@ -507,7 +507,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
             {(Object.entries(r.buckets) as [string, number][]).map(([bucket, amount]) => (
               <Card key={bucket} className="gap-1 py-3">
                 <CardContent className="px-4">
-                  <div className="text-xs text-muted-foreground uppercase">{bucket === "current" ? t("Not yet due") : t("{range} days", { range: bucket })}</div>
+                  <div className="text-[0.8125rem] text-muted-foreground">{bucket === "current" ? t("Not yet due") : t("{range} days", { range: bucket })}</div>
                   <div className={cn("text-lg font-semibold num", bucket !== "current" && amount > 0 && "text-destructive")}>{formatAmount(amount)}</div>
                 </CardContent>
               </Card>
@@ -515,7 +515,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
           </div>
           <Card className="overflow-hidden py-0">
             <Table>
-              <TableHeader className="bg-muted/50">
+              <TableHeader>
                 <TableRow>
                   <TableHead><Term label="Number">{t("Number")}</Term></TableHead>
                   <TableHead>{type === "receivables" ? t("Customer") : t("Supplier")}</TableHead>
@@ -531,7 +531,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
                 {r.items.map((i) => (
                   <TableRow key={`${i.kind ?? ""}${i.id}`}>
                     <TableCell>
-                      <Link className="font-mono text-xs hover:text-primary hover:underline" href={`/${tenant}/${i.kind === "credit_note" ? "credit_notes" : type === "receivables" ? "invoices" : "bills"}/${i.id}`}>
+                      <Link className="num hover:text-primary hover:underline" href={`/${tenant}/${i.kind === "credit_note" ? "credit_notes" : type === "receivables" ? "invoices" : "bills"}/${i.id}`}>
                         {i.nr}
                       </Link>
                     </TableCell>
@@ -566,7 +566,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
       content = (
         <Card className="overflow-hidden py-0">
           <Table>
-            <TableHeader className="bg-muted/50">
+            <TableHeader>
               <TableRow>
                 <TableHead><Term label="Week starting">{t("Week starting")}</Term></TableHead>
                 <TableHead className="text-right"><Term label="Expected receipts">{t("Expected receipts")}</Term></TableHead>
@@ -611,7 +611,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
       content = (
         <Card className="overflow-hidden py-0">
           <Table>
-            <TableHeader className="bg-muted/50">
+            <TableHeader>
               <TableRow>
                 <TableHead><Term label="Employee">{t("Employee")}</Term></TableHead>
                 <TableHead><Term label="AHV number">{t("AHV number")}</Term></TableHead>
@@ -639,7 +639,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
                       {String(r.firstname)} {String(r.lastname)}
                     </Link>
                   </TableCell>
-                  <TableCell className="font-mono text-xs">{String(r.ahv_number ?? "")}</TableCell>
+                  <TableCell className="num">{String(r.ahv_number ?? "")}</TableCell>
                   <TableCell className="text-right num">{String(r.months)}</TableCell>
                   <TableCell className="text-right"><Num v={Number(r.gross)} /></TableCell>
                   <TableCell className="text-right"><Num v={Number(r.social)} /></TableCell>

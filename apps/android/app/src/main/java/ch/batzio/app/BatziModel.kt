@@ -86,7 +86,12 @@ class BatziModel(private val app: AppModel) {
         stream(mapOf("threadId" to threadId, "text" to text, "fileIds" to listOfNotNull(fileId), "inboxIds" to listOfNotNull(inboxId)))
     }
 
-    fun confirm(tool: ToolOutcome, approve: Boolean) = stream(mapOf("threadId" to threadId, "confirm" to mapOf("toolUseId" to tool.id, "approve" to approve)))
+    fun confirm(tool: ToolOutcome, approve: Boolean) {
+        // The answer comes in a new message; this one stops asking.
+        val settled = tool.copy(pending = false, ok = approve, summary = if (approve) null else L("Declined"))
+        messages.replaceAll { m -> m.copy(tools = m.tools.map { if (it.id == tool.id) settled else it }) }
+        stream(mapOf("threadId" to threadId, "confirm" to mapOf("toolUseId" to tool.id, "approve" to approve)))
+    }
 
     private fun stream(body: Map<String, Any?>) {
         working = true

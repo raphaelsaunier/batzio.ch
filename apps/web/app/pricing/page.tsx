@@ -47,10 +47,9 @@ export default async function PricingPage() {
       <MarketingHeader home="/" />
 
       <section className="relative overflow-hidden">
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-[36rem] bg-[radial-gradient(ellipse_at_top,oklch(0.66_0.09_238/0.2),transparent_62%)]" />
         <div className="relative mx-auto max-w-6xl px-4 pt-14 pb-16 sm:px-6 sm:pt-20">
           <div className="mx-auto mb-12 max-w-3xl text-center">
-            <span className="sticker">
+            <span className="kicker">
               <Wallet className="text-primary size-3.5" /> {t("Pricing")}
             </span>
             <h1 className="font-display mt-5 text-4xl leading-[1.05] font-bold tracking-tight text-balance sm:text-6xl">{t("Fair prices. Free where it matters.")}</h1>
@@ -62,8 +61,8 @@ export default async function PricingPage() {
         </div>
       </section>
 
-      <section aria-labelledby="calculator" className="bg-hero scroll-mt-20 border-y px-4 py-16 sm:px-6">
-        <SectionHeading id="calculator" icon={Calculator} kicker={t("Calculator")} title={t("Work out your price")} text={t("Slide to the size of your team.")} />
+      <section aria-labelledby="calculator" className="bg-hero text-hero-foreground scroll-mt-20 px-4 py-16 sm:px-6">
+        <SectionHeading id="calculator" icon={Calculator} kicker={t("Calculator")} title={t("Work out your price")} text={t("Slide to the size of your team.")} onHero />
         <PriceCalculator />
       </section>
 
@@ -71,7 +70,7 @@ export default async function PricingPage() {
         <SectionHeading id="included" icon={Layers} kicker={t("Every plan")} title={t("Everything, in every plan")} text={t("No add-ons, no feature tiers: every plan comes with all of it.")} />
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {groups.map(([title, items]) => (
-            <div key={title} className="bg-card rounded-2xl border p-5 shadow-xs">
+            <div key={title} className="panel p-5">
               <h3 className="font-display font-semibold">{title}</h3>
               <ul className="mt-3 space-y-2">
                 {items.map((i) => (
@@ -87,7 +86,7 @@ export default async function PricingPage() {
 
       <section aria-labelledby="questions" className="mx-auto max-w-3xl scroll-mt-20 px-4 pb-16 sm:px-6">
         <SectionHeading id="questions" icon={CircleHelp} kicker={t("Questions")} title={t("Good to know")} text={t("The short answers about prices, free use and moving in.")} />
-        <div className="neu-card divide-y">
+        <div className="panel divide-y">
           {faq.map(([q, a]) => (
             <details key={q} className="group px-5 py-4">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-4 font-medium [&::-webkit-details-marker]:hidden">
@@ -100,7 +99,7 @@ export default async function PricingPage() {
         </div>
       </section>
 
-      <section aria-labelledby="year" className="bg-muted/40 scroll-mt-20 border-y px-4 py-16 sm:px-6">
+      <section aria-labelledby="year" className="bg-secondary scroll-mt-20 px-4 py-16 sm:px-6">
         <div className="mx-auto max-w-5xl">
           <SectionHeading
             id="year"

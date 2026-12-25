@@ -64,15 +64,15 @@ export default async function NewRecordPage({
         description={view.description}
         crumbs={[{ label: view.labelPlural, href: `/${tenant}/${resource}` }, { label: t("New") }]}
       />
-      <PageBody className={preview ? "max-w-[1400px]" : "max-w-6xl"}>
-        <div className={preview ? "grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)]" : undefined}>
+      <PageBody>
+        <div className={preview ? "grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)]" : "max-w-6xl"}>
           {res.view === "document" ? (
             <DocumentSheet tenant={tenant} resource={view.client} initial={initial} labels={labels} canWrite taxes={taxes} rounding={rounding} sheet={await documentSheetContext(ctx, res, initial, tenant)} />
           ) : (
             <RecordForm tenant={tenant} resource={view.client} initial={initial} labels={labels} canWrite taxes={taxes} rounding={rounding} />
           )}
           {preview && file && (
-            <div className="bg-card sticky top-16 h-[80vh] overflow-hidden rounded-xl border shadow-xs">
+            <div className="panel sticky top-20 h-[80vh] overflow-hidden">
               {file.mime_type?.startsWith("image/") ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={preview} alt={file.name} className="size-full object-contain" />

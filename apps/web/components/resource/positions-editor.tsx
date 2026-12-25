@@ -120,8 +120,8 @@ export function PositionsEditor({
   };
 
   return (
-    <div className="overflow-hidden rounded-xl border bg-card shadow-xs">
-      <div className="hidden grid-cols-[2rem_minmax(0,1fr)_5rem_4.5rem_6.5rem_4.5rem_7rem_7rem_2.5rem] gap-2 border-b bg-muted/50 px-3 py-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase xl:grid">
+    <div className="panel overflow-hidden">
+      <div className="hidden grid-cols-[2rem_minmax(0,1fr)_5rem_4.5rem_6.5rem_4.5rem_7rem_7rem_2.5rem] gap-2 border-b px-3 py-2.5 text-[0.8125rem] font-medium text-muted-foreground xl:grid">
         <span>#</span>
         <span>{t("Description")}</span>
         <span className="text-right">{t("Qty")}</span>
@@ -258,7 +258,7 @@ export function PositionsEditor({
         })}
         {rows.length === 0 && <div className="px-4 py-8 text-center text-sm text-muted-foreground">{t("Add products, services or free positions.")}</div>}
       </div>
-      <div className="flex flex-col gap-4 border-t bg-muted/20 p-3 sm:flex-row sm:items-start sm:justify-between">
+      <div className="flex flex-col gap-4 border-t p-3 sm:flex-row sm:items-start sm:justify-between">
         {!disabled ? (
           <div className="flex flex-wrap gap-1.5">
             <Button type="button" size="sm" onClick={() => add("item")}>

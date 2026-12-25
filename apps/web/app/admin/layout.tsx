@@ -17,7 +17,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const t = await getT();
   return (
     <div className="flex min-h-svh flex-col">
-      <header className="sticky top-0 z-20 border-b bg-background/90 backdrop-blur">
+      <header className="sticky top-0 z-20 bg-background">
         <div className="mx-auto flex h-14 max-w-[1400px] items-center gap-3 px-4 sm:px-6">
           <Link href="/admin" className="flex items-center gap-3 rounded-md">
             <Brand />

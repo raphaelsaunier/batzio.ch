@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Bricolage_Grotesque, Cinzel, Inter } from "next/font/google";
+import { Bricolage_Grotesque, Inter } from "next/font/google";
 import { cn } from "@/lib/utils";
 import { Toaster } from "@/components/ui/toast";
 import { ThemeProvider } from "@/components/theme-provider";
@@ -12,8 +12,6 @@ import "./globals.css";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-sans" });
 const display = Bricolage_Grotesque({ subsets: ["latin"], variable: "--font-display", weight: ["500", "600", "700", "800"] });
-// The wordmark: Roman capitals, like the lettering on the coin.
-const brand = Cinzel({ subsets: ["latin"], variable: "--font-brand", weight: ["600", "700"] });
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: { default: "Batzio", template: "%s · Batzio" }, icons: { icon: "/favicon.svg" }, ...(await shareMetadata("home")) };
@@ -24,7 +22,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   // Client-side navigations reuse the catalog the browser already has.
   const navigation = await isClientNavigation();
   return (
-    <html lang={locale} className={cn("font-sans", inter.variable, display.variable, brand.variable)} suppressHydrationWarning>
+    <html lang={locale} className={cn("font-sans", inter.variable, display.variable)} suppressHydrationWarning>
       <body>
         <I18nProvider locale={locale} version={CATALOG_VERSION} messages={navigation ? undefined : messagesFor(locale)}>
           <ThemeProvider>

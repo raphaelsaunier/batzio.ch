@@ -8,6 +8,7 @@ import { saveRecordAction, type ActionResponse } from "@/app/(app)/[tenant]/acti
 import { saveSettingsAction, setLogoAction } from "@/app/(app)/[tenant]/settings/actions";
 import { useBatzi } from "@/components/batzi/batzi-provider";
 import { FieldInput } from "@/components/resource/field-input";
+import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { useT } from "@batzio/i18n/react";
@@ -183,9 +184,9 @@ export function SaveForAll({ note, pending, dirty, onSave }: { note: string; pen
   return (
     <div className="flex items-center justify-between gap-3 border-t pt-3">
       <p className="text-muted-foreground text-xs">{note}</p>
-      <button type="button" className="neu-button neu-button-primary shrink-0" disabled={pending || !dirty} onClick={onSave}>
+      <Button className="shrink-0" disabled={pending || !dirty} onClick={onSave}>
         {pending ? <Spinner /> : <Save />} {t("Save")}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -234,13 +235,13 @@ export function LogoField({ tenant, logoUrl, disabled }: { tenant: string; logoU
           if (file) change(file);
         }}
       />
-      <button type="button" className="neu-button" disabled={disabled || pending} onClick={() => input.current?.click()}>
+      <Button variant="secondary" disabled={disabled || pending} onClick={() => input.current?.click()}>
         {pending ? <Spinner /> : <ImageUp />} {logoUrl ? t("Replace logo") : t("Upload logo")}
-      </button>
+      </Button>
       {logoUrl && (
-        <button type="button" className="neu-button" disabled={disabled || pending} aria-label={t("Remove logo")} title={t("Remove logo")} onClick={() => change(null)}>
+        <Button variant="secondary" size="icon" disabled={disabled || pending} aria-label={t("Remove logo")} title={t("Remove logo")} onClick={() => change(null)}>
           <Trash2 />
-        </button>
+        </Button>
       )}
     </div>
   );

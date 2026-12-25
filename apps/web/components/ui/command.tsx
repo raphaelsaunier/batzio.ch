@@ -57,7 +57,7 @@ function Command({
                   : t("{n} results", { n: change.count }))
       }
       className={cn(
-        "flex size-full flex-col overflow-hidden rounded-xl! bg-popover p-1 text-popover-foreground",
+        "flex size-full flex-col overflow-hidden rounded-2xl! bg-popover p-1.5 text-popover-foreground",
         className
       )}
       {...props}
@@ -89,7 +89,7 @@ function CommandDialog({
     <Dialog open={open} defaultOpen={defaultOpen} onOpenChange={onOpenChange}>
       <DialogContent
         className={cn(
-          "top-1/3 translate-y-0 overflow-hidden rounded-xl! p-0 sm:max-w-lg",
+          "top-1/3 translate-y-0 overflow-hidden rounded-2xl! p-0 sm:max-w-lg",
           className
         )}
         showCloseButton={showCloseButton}
@@ -111,7 +111,7 @@ function CommandInput({
 }: Omit<Props<typeof CommandInputPrimitive>, "value" | "defaultValue">) {
   return (
     <div data-slot="command-input-wrapper" className="p-1 pb-0">
-      <InputGroup className="h-8! border-input/30 bg-input/30 shadow-none! *:data-[slot=input-group-addon]:pl-2!">
+      <InputGroup className="h-10! border-transparent bg-muted shadow-none! *:data-[slot=input-group-addon]:pl-2!">
         <CommandInputPrimitive
           className={cn(
             "w-full text-sm outline-hidden disabled:cursor-not-allowed disabled:opacity-50",
@@ -201,7 +201,7 @@ function CommandItem({
   return (
     <CommandItemPrimitive
       className={cn(
-        "group/command-item relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none in-data-[slot=dialog-content]:rounded-lg! data-disabled:pointer-events-none data-disabled:opacity-50 data-highlighted:bg-muted data-highlighted:text-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-highlighted:*:[svg]:text-foreground",
+        "group/command-item relative flex cursor-default items-center gap-2.5 rounded-sm px-2.5 py-2 text-sm outline-hidden select-none in-data-[slot=dialog-content]:rounded-lg! data-disabled:pointer-events-none data-disabled:opacity-50 data-highlighted:bg-accent data-highlighted:text-accent-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 data-highlighted:*:[svg]:text-foreground",
         className
       )}
       {...props}

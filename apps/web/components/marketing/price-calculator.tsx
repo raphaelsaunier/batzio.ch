@@ -15,7 +15,7 @@ export function PriceCalculator() {
   const [users, setUsers] = useState(3);
   const month = monthlyPrice(users);
   return (
-    <div className="neu-card mx-auto grid max-w-3xl gap-6 p-6 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:p-8">
+    <div className="panel mx-auto grid max-w-3xl gap-6 p-6 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:p-8">
       <div className="space-y-4">
         <label htmlFor={id} className="font-display block text-lg font-semibold">
           {t("How many people use Batzio?")}

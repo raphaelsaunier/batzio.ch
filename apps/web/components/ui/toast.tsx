@@ -32,15 +32,15 @@ const icons: Partial<Record<ToastType, React.ReactNode>> = {
   loading: <LoaderCircleIcon className={cn(icon, "animate-spin")} />,
 }
 
-// Rich colours: each type tints the card with its own token.
+// Each type wears its own soft colour, like the status labels.
 const rich =
-  "border-[color-mix(in_oklab,var(--tone)_30%,var(--popover))] bg-[color-mix(in_oklab,var(--tone)_10%,var(--popover))] text-[color-mix(in_oklab,var(--tone)_70%,var(--popover-foreground))]"
+  "border-transparent bg-(--tone-soft) text-(--tone)"
 
 const tones: Partial<Record<ToastType, string>> = {
-  success: "[--tone:var(--success)]",
-  error: "[--tone:var(--destructive)]",
-  warning: "[--tone:var(--warning)]",
-  info: "[--tone:var(--info)]",
+  success: "[--tone:var(--success)] [--tone-soft:var(--success-soft)]",
+  error: "[--tone:var(--destructive)] [--tone-soft:var(--destructive-soft)]",
+  warning: "[--tone:var(--warning)] [--tone-soft:var(--warning-soft)]",
+  info: "[--tone:var(--info)] [--tone-soft:var(--info-soft)]",
 }
 
 /*
@@ -75,7 +75,7 @@ function Toaster({
         return (
           <Toast
             className={cn(
-              "absolute inset-x-0 top-0 z-[calc(100_-_var(--toast-index))] flex h-(--toast-height) translate-x-[var(--toast-swipe-x,0px)] translate-y-[calc(var(--y)_+_var(--toast-swipe-y,0px))] scale-[calc(1_-_var(--toast-index)_*_0.05)] items-center gap-1.5 rounded-lg border p-4 text-[13px] shadow-[0_4px_12px_rgba(0,0,0,0.1)] wrap-anywhere outline-none select-none [--y:calc(var(--toast-index)_*_14px)] transition-[translate,scale,opacity,height,box-shadow] duration-400 *:transition-opacity *:duration-400 focus-visible:shadow-[0_4px_12px_rgba(0,0,0,0.1),0_0_0_2px_rgba(0,0,0,0.2)] not-data-front:not-data-expanded:h-(--toast-front-height) not-data-front:not-data-expanded:*:opacity-0 data-expanded:scale-100 data-expanded:[--y:calc(var(--toast-offset)_+_var(--toast-index)_*_14px)] data-starting-style:opacity-0 data-starting-style:transition-none data-starting-style:data-front:[--y:-100%] data-ending-style:opacity-0 data-ending-style:data-front:[--y:-100%] data-swiping:transition-none data-[swipe-direction=left]:-translate-x-full data-[swipe-direction=right]:translate-x-full motion-reduce:transition-none",
+              "absolute inset-x-0 top-0 z-[calc(100_-_var(--toast-index))] flex h-(--toast-height) translate-x-[var(--toast-swipe-x,0px)] translate-y-[calc(var(--y)_+_var(--toast-swipe-y,0px))] scale-[calc(1_-_var(--toast-index)_*_0.05)] items-center gap-1.5 rounded-xl border p-4 text-sm shadow-float wrap-anywhere outline-none select-none [--y:calc(var(--toast-index)_*_14px)] transition-[translate,scale,opacity,height,box-shadow] duration-400 *:transition-opacity *:duration-400 focus-visible:shadow-[0_4px_12px_rgba(0,0,0,0.1),0_0_0_2px_rgba(0,0,0,0.2)] not-data-front:not-data-expanded:h-(--toast-front-height) not-data-front:not-data-expanded:*:opacity-0 data-expanded:scale-100 data-expanded:[--y:calc(var(--toast-offset)_+_var(--toast-index)_*_14px)] data-starting-style:opacity-0 data-starting-style:transition-none data-starting-style:data-front:[--y:-100%] data-ending-style:opacity-0 data-ending-style:data-front:[--y:-100%] data-swiping:transition-none data-[swipe-direction=left]:-translate-x-full data-[swipe-direction=right]:translate-x-full motion-reduce:transition-none",
               tone
                 ? cn(rich, tone)
                 : "border-border bg-popover text-popover-foreground"

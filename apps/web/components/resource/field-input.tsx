@@ -153,7 +153,7 @@ export function FieldInput({
       return (
         <div className="flex gap-2">
           <Input type="color" aria-label={name ?? field.label} value={str || "#2f5f8f"} onChange={(e) => onChange(e.target.value)} disabled={disabled} className="h-8 w-12 p-1" />
-          <Input id={id} value={str} onChange={(e) => onChange(e.target.value)} disabled={disabled} className="font-mono" />
+          <Input id={id} value={str} onChange={(e) => onChange(e.target.value)} disabled={disabled} className="num" />
         </div>
       );
     case "int":
@@ -192,7 +192,7 @@ export function FieldInput({
           aria-invalid={invalid}
           placeholder={field.placeholder}
           maxLength={field.maxLength}
-          className={cn(field.type === "iban" && "font-mono", field.format === "code" && "font-mono", size)}
+          className={cn((field.type === "iban" || field.format === "code") && "num", size)}
         />
       );
   }

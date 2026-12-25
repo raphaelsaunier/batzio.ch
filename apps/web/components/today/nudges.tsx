@@ -9,7 +9,7 @@ import { dismissInboxAction } from "@/app/(app)/[tenant]/agent-actions";
 import { runRecordAction } from "@/app/(app)/[tenant]/actions";
 import { remindOverdueAction } from "@/app/(app)/[tenant]/ops-actions";
 import { useBatzi } from "@/components/batzi/batzi-provider";
-import { Batzi } from "@/components/fun/batzi";
+import { Coin } from "@/components/brand";
 import { confetti } from "@/components/fun/confetti";
 import { Icon } from "@/components/icon";
 import { Button } from "@/components/ui/button";
@@ -43,13 +43,13 @@ export interface ClientNudge {
 }
 
 const TONE: Record<ClientNudge["tone"], string> = {
-  info: "bg-primary/10 text-primary",
-  warning: "bg-warning/15 text-[color-mix(in_oklch,var(--warning),black_45%)] dark:text-warning",
-  danger: "bg-destructive/10 text-destructive",
-  success: "bg-success/12 text-success",
+  info: "bg-accent text-primary",
+  warning: "bg-warning-soft text-warning",
+  danger: "bg-destructive-soft text-destructive",
+  success: "bg-success-soft text-success",
 };
 
-function NudgeCard({ nudge }: { nudge: ClientNudge }) {
+function NudgeRow({ nudge, first }: { nudge: ClientNudge; first: boolean }) {
   const t = useT();
   const router = useRouter();
   const { tenant, agent, ask } = useBatzi();
@@ -90,35 +90,40 @@ function NudgeCard({ nudge }: { nudge: ClientNudge }) {
   };
 
   const actions = nudge.actions.filter((a) => agent || !a.agent);
+  const main = actions.find((a) => a.primary) ?? actions[0];
+  const button = (a: ClientNudgeAction) => {
+    const look = a === main ? { variant: first ? ("default" as const) : ("secondary" as const) } : { variant: "ghost" as const, size: "sm" as const, className: "text-primary" };
+    return a.kind === "link" && a.href ? (
+      <Button key={a.label} {...look} render={<Link href={a.href} target={a.href.startsWith("/api/") ? "_blank" : undefined} />}>
+        {a.label}
+      </Button>
+    ) : (
+      <Button key={a.label} {...look} disabled={pending} onClick={() => run(a)}>
+        {pending && active === a.label && <Loader2 className="animate-spin" />}
+        {a.label}
+      </Button>
+    );
+  };
+  const others = actions.filter((a) => a !== main);
+  // Most sentences already name the amount.
+  const amount = nudge.amount !== undefined && !nudge.text?.includes(formatAmount(nudge.amount)) ? formatAmount(nudge.amount) : null;
   return (
-    <div className="bg-card group flex gap-3 rounded-2xl border p-4 shadow-xs transition-shadow hover:shadow-md">
-      <span className={cn("flex size-9 shrink-0 items-center justify-center rounded-xl", TONE[nudge.tone])}>
-        <Icon name={nudge.icon} className="size-4.5" />
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-3 py-4">
+      <span className={cn("flex size-10 shrink-0 items-center justify-center self-start rounded-lg", TONE[nudge.tone])}>
+        <Icon name={nudge.icon} className="size-5" />
       </span>
-      <div className="min-w-0 flex-1">
-        <div className="flex items-start justify-between gap-3">
-          <p className="font-display leading-snug font-semibold">{nudge.title}</p>
-          {nudge.amount !== undefined && <span className="num text-muted-foreground shrink-0 text-sm">CHF {formatAmount(nudge.amount)}</span>}
-        </div>
-        {nudge.text && <p className="text-muted-foreground mt-0.5 line-clamp-3 text-sm">{nudge.text}</p>}
-        {actions.length > 0 && (
-          <div className="mt-3 flex flex-wrap gap-2">
-            {actions.map((a) =>
-              a.kind === "link" && a.href ? (
-                <Button key={a.label} size="sm" variant={a.primary ? "default" : "ghost"} render={<Link href={a.href} target={a.href.startsWith("/api/") ? "_blank" : undefined} />}>
-                  {a.label}
-                </Button>
-              ) : (
-                <Button key={a.label} size="sm" variant={a.primary ? "default" : "ghost"} disabled={pending} onClick={() => run(a)}>
-                  {pending && active === a.label && <Loader2 className="animate-spin" />}
-                  {a.label}
-                </Button>
-              ),
-            )}
-          </div>
+      <div className="min-w-0 flex-1 basis-52">
+        <h3 className="font-sans text-base leading-snug font-semibold tracking-normal">{nudge.title}</h3>
+        {(nudge.text || amount) && (
+          <p className="text-muted-foreground line-clamp-3 text-[0.9375rem] leading-snug">
+            {nudge.text}
+            {amount && <span className="num text-foreground whitespace-nowrap"> CHF {amount}</span>}
+          </p>
         )}
+        {others.length > 0 && <div className="mt-1 -ml-[13px] flex flex-wrap">{others.map(button)}</div>}
       </div>
-    </div>
+      {main && <div className="max-sm:w-full max-sm:pl-14">{button(main)}</div>}
+    </li>
   );
 }
 
@@ -126,20 +131,20 @@ export function NudgeList({ nudges }: { nudges: ClientNudge[] }) {
   const t = useT();
   if (!nudges.length) {
     return (
-      <div className="bg-card/60 flex items-center gap-4 rounded-2xl border border-dashed p-6">
-        <Batzi mood="cool" className="size-14 shrink-0" />
+      <div className="flex flex-1 items-center gap-4 py-6">
+        <Coin className="size-14" />
         <div>
-          <p className="font-display text-lg font-semibold">{t("All clear. Nothing needs you.")}</p>
-          <p className="text-muted-foreground text-sm">{t("Go outside. Batzi will hold the fort.")}</p>
+          <p className="text-base font-semibold">{t("All clear. Nothing needs you.")}</p>
+          <p className="text-muted-foreground text-[0.9375rem]">{t("Go outside. Batzi will hold the fort.")}</p>
         </div>
       </div>
     );
   }
   return (
-    <div className="grid gap-3 lg:grid-cols-2">
-      {nudges.map((n) => (
-        <NudgeCard key={n.key} nudge={n} />
+    <ul className="divide-y">
+      {nudges.map((n, i) => (
+        <NudgeRow key={n.key} nudge={n} first={i === 0} />
       ))}
-    </div>
+    </ul>
   );
 }

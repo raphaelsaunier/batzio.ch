@@ -20,7 +20,7 @@ export function LocaleSwitcher({ className, compact }: { className?: string; com
       router.refresh();
     });
   return (
-    <div role="radiogroup" aria-label={t("Language")} className={cn("inline-flex items-center gap-0.5 rounded-full border bg-background/60 p-0.5 backdrop-blur", pending && "opacity-60", className)}>
+    <div role="radiogroup" aria-label={t("Language")} className={cn("inline-flex items-center gap-0.5 rounded-full bg-secondary p-0.5", pending && "opacity-60", className)}>
       {!compact && <LanguagesIcon className="text-muted-foreground mx-1.5 size-3.5" aria-hidden />}
       {LOCALES.map((l) => (
         <button
@@ -31,8 +31,8 @@ export function LocaleSwitcher({ className, compact }: { className?: string; com
           title={LOCALE_NAMES[l]}
           onClick={() => l !== locale && choose(l)}
           className={cn(
-            "rounded-full px-2 py-0.5 text-[11px] font-semibold tracking-wide uppercase transition-colors",
-            l === locale ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+            "rounded-full px-2 py-0.5 text-xs font-semibold uppercase transition-colors",
+            l === locale ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
           )}
         >
           {l}

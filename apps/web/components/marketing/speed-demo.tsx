@@ -3,7 +3,7 @@
 import { Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
-import { TONE_CLASSES } from "@/lib/tones";
+import { TONE_BADGE } from "@/lib/tones";
 import { cn } from "@/lib/utils";
 import { useT } from "@batzio/i18n/react";
 
@@ -68,7 +68,7 @@ export function SpeedDemo() {
   }, []);
 
   return (
-    <div ref={box} data-count={rows.length} className="neu-panel overflow-hidden">
+    <div ref={box} data-count={rows.length} className="float-panel overflow-hidden">
       <div className="flex items-center gap-2 border-b px-4 py-3">
         <Search className="text-muted-foreground size-4" />
         <input
@@ -98,7 +98,7 @@ export function SpeedDemo() {
           >
             <span className="w-28 shrink-0 font-mono text-xs font-semibold">{r.nr}</span>
             <span className="text-muted-foreground min-w-0 flex-1 truncate">{r.customer}</span>
-            <Badge variant="outline" className={cn("hidden sm:inline-flex", TONE_CLASSES[r.tone])}>
+            <Badge variant={TONE_BADGE[r.tone]} className="hidden sm:inline-flex">
               {t(r.status)}
             </Badge>
             <span className="num w-20 text-right font-semibold">{r.total}</span>

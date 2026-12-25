@@ -59,7 +59,7 @@ export async function RecordAside({ ctx, res, record }: { ctx: Ctx; res: Resourc
     const links: React.ReactNode[] = [];
     if (record.qr_reference) {
       const ref = String(record.qr_reference);
-      links.push(<Line key="qr" label="QR reference" value={<span className="font-mono text-xs">{ref.startsWith("RF") ? formatScorReference(ref) : formatQrReference(ref)}</span>} />);
+      links.push(<Line key="qr" label="QR reference" value={<span className="num">{ref.startsWith("RF") ? formatScorReference(ref) : formatQrReference(ref)}</span>} />);
     }
     if (record.source_id) {
       const src = await ctx.db.first<{ kind: string; nr: string | null }>("SELECT kind, nr FROM documents WHERE id = ?", record.source_id);

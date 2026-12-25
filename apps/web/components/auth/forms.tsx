@@ -61,7 +61,7 @@ function ErrorBanner({ state }: { state: FormState }) {
 function DoneBanner({ state }: { state: FormState }) {
   if (!state.done) return null;
   return (
-    <Alert role="status" className="border-success/40 bg-success/5">
+    <Alert role="status" className="border-transparent bg-success-soft">
       <AlertDescription>{state.done}</AlertDescription>
     </Alert>
   );
@@ -110,7 +110,7 @@ export function DemoLogin() {
   const t = useT();
   const [state, action, pending] = useActionState(demoLoginAction, {});
   return (
-    <form action={action} className="neu-card space-y-4 p-5">
+    <form action={action} className="panel space-y-4 p-5">
       <div>
         <p className="font-display font-semibold">{t("Just looking around?")}</p>
         <p className="text-muted-foreground mt-1 text-sm">{t("Open the demo company: a Swiss agency with a year of invoices, bills, payroll and bank statements.")}</p>

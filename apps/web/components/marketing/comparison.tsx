@@ -29,9 +29,9 @@ async function CellView({ cell, side, win }: { cell: Cell; side: string; win?: b
   const t = await getT();
   const badge =
     cell.mark === "soon" ? (
-      <span className="bg-sun/25 text-foreground inline-flex rounded-full px-2 py-0.5 text-xs font-semibold">{cell.badge ?? t("Coming soon")}</span>
+      <span className="bg-warning-soft text-warning inline-flex rounded-full px-2 py-0.5 text-xs font-semibold">{cell.badge ?? t("Coming soon")}</span>
     ) : cell.mark === "oneday" ? (
-      <span className="bg-lilac/25 text-foreground inline-flex rounded-full px-2 py-0.5 text-xs font-semibold">{cell.badge ?? t("One day")}</span>
+      <span className="bg-neutral-soft text-neutral inline-flex rounded-full px-2 py-0.5 text-xs font-semibold">{cell.badge ?? t("One day")}</span>
     ) : null;
   return (
     <div role="cell" className="min-w-0 text-sm leading-6">
@@ -55,14 +55,14 @@ export async function ComparisonTable({ groups, them, us }: { groups: Group[]; t
   const t = await getT();
   const COLS = "sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)]";
   return (
-    <div className="neu-card overflow-clip">
-      <div aria-hidden className={cn("bg-card/95 sticky top-16 z-10 hidden gap-x-6 border-b px-6 py-3 backdrop-blur sm:grid", COLS)}>
+    <div className="panel overflow-clip">
+      <div aria-hidden className={cn("bg-card sticky top-16 z-10 hidden gap-x-6 border-b px-6 py-3 sm:grid", COLS)}>
         <span className="text-muted-foreground font-display col-start-2 text-lg font-semibold">{them}</span>
         <span className="font-display text-primary text-lg font-bold">{us}</span>
       </div>
       {groups.map((g, i) => (
         <section key={g.title} aria-labelledby={`compare-${i}`}>
-          <h3 id={`compare-${i}`} className="bg-muted/50 font-display flex items-center gap-2 border-b px-4 py-2.5 font-semibold sm:px-6">
+          <h3 id={`compare-${i}`} className="bg-muted font-display flex items-center gap-2 border-b px-4 py-2.5 font-semibold sm:px-6">
             <g.icon className="text-primary size-4" /> {g.title}
           </h3>
           <div role="table" aria-labelledby={`compare-${i}`}>

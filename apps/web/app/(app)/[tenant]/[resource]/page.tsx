@@ -2,7 +2,7 @@ import { Plus } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Batzi } from "@/components/fun/batzi";
+import { Coin } from "@/components/brand";
 import { DataTable, Pager } from "@/components/resource/data-table";
 import { LocalResourceList } from "@/components/resource/local-list";
 import { isClientNavigation } from "@/lib/navigation";
@@ -84,7 +84,7 @@ export default async function ResourceListPage({ params, searchParams }: { param
             const due = row.due_date as string | null;
             if (!due || due >= now || !lateStatuses.includes(String(row[res.statusField!]))) return null;
             return (
-              <Badge variant="outline" className="border-destructive/25 bg-destructive/10 text-destructive ml-1.5 font-medium">
+              <Badge variant="outline" className="border-transparent bg-destructive-soft text-destructive ml-1.5 font-medium">
                 {t("late {n}d", { n: daysBetween(due, now) })}
               </Badge>
             );
@@ -97,14 +97,14 @@ export default async function ResourceListPage({ params, searchParams }: { param
     return (
       <>
         {tabs && tabs.tabs.length > 1 && (
-          <nav className="mx-auto flex max-w-[1400px] gap-1 overflow-x-auto px-4 pt-4 sm:px-6" aria-label={t(tabs.title)}>
+          <nav className="mx-auto flex max-w-[1400px] gap-1 overflow-x-auto px-4 pt-1 pb-2 sm:px-6" aria-label={t(tabs.title)}>
             {tabs.tabs.map((tab) => (
               <Link
                 key={tab.key}
                 href={tab.href}
                 className={cn(
-                  "rounded-full border px-3 py-1 text-sm whitespace-nowrap transition-colors",
-                  tab.key === resource ? "bg-primary text-primary-foreground border-primary shadow-sm" : "bg-card text-muted-foreground hover:text-foreground",
+                  "rounded-full px-3.5 py-1.5 text-sm font-medium whitespace-nowrap transition-colors",
+                  tab.key === resource ? "bg-primary text-primary-foreground" : "bg-card text-muted-foreground hover:text-foreground",
                 )}
               >
                 {t(tab.title)}
@@ -152,14 +152,14 @@ export default async function ResourceListPage({ params, searchParams }: { param
   return (
     <>
       {tabs && tabs.tabs.length > 1 && (
-        <nav className="mx-auto flex max-w-[1400px] gap-1 overflow-x-auto px-4 pt-4 sm:px-6" aria-label={t(tabs.title)}>
+        <nav className="mx-auto flex max-w-[1400px] gap-1 overflow-x-auto px-4 pt-1 pb-2 sm:px-6" aria-label={t(tabs.title)}>
           {tabs.tabs.map((tab) => (
             <Link
               key={tab.key}
               href={tab.href}
               className={cn(
-                "rounded-full border px-3 py-1 text-sm whitespace-nowrap transition-colors",
-                tab.key === resource ? "bg-primary text-primary-foreground border-primary shadow-sm" : "bg-card text-muted-foreground hover:text-foreground",
+                "rounded-full px-3.5 py-1.5 text-sm font-medium whitespace-nowrap transition-colors",
+                tab.key === resource ? "bg-primary text-primary-foreground" : "bg-card text-muted-foreground hover:text-foreground",
               )}
             >
               {t(tab.title)}
@@ -216,7 +216,7 @@ export default async function ResourceListPage({ params, searchParams }: { param
           extra={extra}
           empty={
             <div className="flex flex-col items-center gap-3 py-6">
-              <Batzi mood={view.empty?.mood ?? "sleepy"} className="size-16" />
+              <Coin className="size-16" />
               <div>
                 <p className="font-display text-foreground text-base font-semibold">{view.empty?.title ?? t("Nothing here yet")}</p>
                 {view.empty?.text && <p className="mx-auto max-w-sm text-sm">{view.empty.text}</p>}

@@ -114,7 +114,7 @@ export function KeyboardShortcuts({ tenant }: { tenant: string }) {
 
   return (
     <Dialog open={help} onOpenChange={setHelp}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{t("Keyboard shortcuts")}</DialogTitle>
         </DialogHeader>
@@ -132,7 +132,7 @@ export function KeyboardShortcuts({ tenant }: { tenant: string }) {
           ].map(([keys, what]) => (
             <div key={keys} className="flex items-center justify-between gap-3">
               <span className="text-muted-foreground">{what}</span>
-              <kbd className="rounded border bg-muted px-1.5 py-0.5 font-mono text-xs">{keys}</kbd>
+              <kbd className="shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-xs font-medium whitespace-nowrap">{keys}</kbd>
             </div>
           ))}
         </div>

@@ -8,22 +8,22 @@
     <!-- Served by the service worker for pages never opened on this device. Colours from @batzio/tokens. -->
     <style>
       :root {
-        --background: #edf3fa;
-        --foreground: #152030;
-        --muted: #606d7d;
+        --background: #f4f6f9;
+        --foreground: #14181d;
+        --muted: #59636e;
         --card: #ffffff;
-        --primary: #2863ab;
-        --primary-foreground: #fafcfe;
+        --primary: #2c568a;
+        --primary-foreground: #ffffff;
         color-scheme: light dark;
       }
       @media (prefers-color-scheme: dark) {
         :root {
-          --background: #101724;
-          --foreground: #eaeff5;
-          --muted: #97a7b7;
-          --card: #111a27;
-          --primary: #5eaceb;
-          --primary-foreground: #07101c;
+          --background: #0f141a;
+          --foreground: #edf1f6;
+          --muted: #9ba7b4;
+          --card: #192028;
+          --primary: #8fb7ea;
+          --primary-foreground: #0c1f36;
         }
       }
       body {
@@ -40,10 +40,9 @@
       main {
         max-width: 26rem;
         padding: 2.5rem 2rem;
-        border-radius: 1.5rem;
+        border-radius: 20px;
         background: var(--card);
         text-align: center;
-        box-shadow: 8px 8px 20px rgb(0 0 0 / 0.08), -8px -8px 20px rgb(255 255 255 / 0.5);
       }
       img {
         width: 80px;
@@ -59,8 +58,8 @@
       }
       button {
         border: 0;
-        border-radius: 999px;
-        padding: 0.6rem 1.4rem;
+        border-radius: 10px;
+        padding: 0.6rem 1.1rem;
         background: var(--primary);
         color: var(--primary-foreground);
         font: inherit;

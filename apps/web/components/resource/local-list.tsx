@@ -6,7 +6,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown, CloudOff, Download, Filter, Plus, Refr
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Batzi } from "@/components/fun/batzi";
+import { Coin } from "@/components/brand";
 import { TermHint } from "@/components/i18n/term";
 import { useLocalData } from "@/components/local/local-data";
 import { prefetchPage } from "@/components/local/keyboard";
@@ -321,7 +321,7 @@ export function LocalResourceList(props: LocalListProps) {
         </InputGroup>
         {filterFields.map((f) => (
           <Select key={f.name} value={filters[f.name] ?? ALL} onValueChange={(v) => setFilter(f.name, v === ALL ? null : v)}>
-            <SelectTrigger size="sm" aria-label={f.label} className="h-8 min-w-32">
+            <SelectTrigger size="sm" aria-label={f.label} className="min-w-32">
               <Filter className="size-3.5 opacity-60" />
               <SelectValue placeholder={f.label} />
             </SelectTrigger>
@@ -348,7 +348,7 @@ export function LocalResourceList(props: LocalListProps) {
             type="button"
             onClick={() => setFilter(clauseKey(c), null)}
             title={t("Remove filter")}
-            className="bg-primary/10 text-primary hover:bg-primary/15 inline-flex h-8 max-w-full items-center gap-1.5 rounded-full px-3 text-sm"
+            className="bg-accent text-accent-foreground hover:bg-secondary inline-flex h-9 max-w-full items-center gap-1.5 rounded-full px-3 text-sm"
           >
             <span className="truncate">{clauseText(c)}</span>
             <X className="size-3.5 shrink-0" aria-label={t("Remove filter")} />
@@ -372,7 +372,7 @@ export function LocalResourceList(props: LocalListProps) {
       </div>
 
       {failed && (
-        <div className="neu-card flex flex-col items-center gap-3 px-6 py-12 text-center">
+        <div className="panel flex flex-col items-center gap-3 px-6 py-12 text-center">
           <CloudOff className="text-muted-foreground size-8" />
           <div>
             <p className="font-display text-base font-semibold">{t("This list could not be loaded.")}</p>
@@ -386,7 +386,7 @@ export function LocalResourceList(props: LocalListProps) {
 
       {/* Phones: one card per row, so the amount is never off to the side. */}
       {!failed && shown.length > 0 && (
-        <ul className="neu-card divide-y overflow-hidden sm:hidden">
+        <ul className="panel divide-y overflow-hidden sm:hidden">
           {shown.map((row) => {
             const late = lateDays(row);
             return (
@@ -419,7 +419,7 @@ export function LocalResourceList(props: LocalListProps) {
             );
           })}
           {totals && card.amount && totals[card.amount.name] && (
-            <li className="bg-muted/40 flex items-baseline justify-between gap-3 px-4 py-3 text-sm font-semibold">
+            <li className="flex items-baseline justify-between gap-3 px-4 py-3 text-sm font-semibold">
               <span>{totalLabel}</span>
               <span className="num text-right">
                 {formatSums(totals[card.amount.name]).map((line) => (
@@ -433,9 +433,9 @@ export function LocalResourceList(props: LocalListProps) {
         </ul>
       )}
 
-      <div className={cn("neu-card @container overflow-hidden", failed && "hidden", shown.length > 0 && "max-sm:hidden")}>
+      <div className={cn("panel @container overflow-hidden", failed && "hidden", shown.length > 0 && "max-sm:hidden")}>
         <Table>
-          <TableHeader className="bg-muted/50">
+          <TableHeader>
             <TableRow className="hover:bg-transparent">
               {columns.map((c) => {
                 const numeric = isNumericField(c);
@@ -444,7 +444,7 @@ export function LocalResourceList(props: LocalListProps) {
                   <TableHead
                     key={c.name}
                     aria-sort={active ? (dir === "asc" ? "ascending" : "descending") : undefined}
-                    className={cn("h-10 text-xs font-semibold tracking-wide text-muted-foreground uppercase", numeric && "text-right", visibility[c.name])}
+                    className={cn(numeric && "text-right", visibility[c.name])}
                   >
                     <span className={cn("inline-flex items-center gap-1", numeric && "flex-row-reverse")}>
                       <button
@@ -456,7 +456,7 @@ export function LocalResourceList(props: LocalListProps) {
                             setDir("asc");
                           }
                         }}
-                        className={cn("inline-flex items-center gap-1 uppercase hover:text-foreground", numeric && "flex-row-reverse")}
+                        className={cn("inline-flex items-center gap-1 hover:text-foreground", numeric && "flex-row-reverse")}
                       >
                         {c.label}
                         {active ? dir === "asc" ? <ArrowUp className="size-3" /> : <ArrowDown className="size-3" /> : <ArrowUpDown className="size-3 opacity-30" />}
@@ -491,7 +491,7 @@ export function LocalResourceList(props: LocalListProps) {
                     </div>
                   ) : (
                     <div className="flex flex-col items-center gap-3 py-6">
-                      <Batzi mood={(empty?.mood as "sleepy") ?? "sleepy"} className="size-16" />
+                      <Coin className="size-16" />
                       <div>
                         <p className="font-display text-foreground text-base font-semibold">{empty?.title ?? t("Nothing here yet")}</p>
                         {empty?.text && <p className="mx-auto max-w-sm text-sm">{empty.text}</p>}
@@ -530,7 +530,7 @@ export function LocalResourceList(props: LocalListProps) {
                           </>
                         )}
                         {late && c.name === statusField?.name ? (
-                          <Badge variant="outline" className="border-destructive/25 bg-destructive/10 text-destructive ml-1.5 font-medium">
+                          <Badge variant="outline" className="border-transparent bg-destructive-soft text-destructive ml-1.5 font-medium">
                             {t("late {n}d", { n: late })}
                           </Badge>
                         ) : null}
@@ -542,7 +542,7 @@ export function LocalResourceList(props: LocalListProps) {
             )}
           </TableBody>
           {totals && shown.length > 0 && (
-            <TableFooter className="bg-muted/40">
+            <TableFooter>
               <TableRow className="hover:bg-transparent">
                 {columns.map((c, i) => (
                   <TableCell key={c.name} className={cn("py-2.5 align-top font-semibold", i === 0 && "max-w-0 overflow-visible whitespace-nowrap", isNumericField(c) && "text-right num", visibility[c.name])}>

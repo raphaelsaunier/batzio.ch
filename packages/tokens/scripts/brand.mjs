@@ -102,10 +102,11 @@ for (const [layer, png] of [
   await write(join(dir, "Content.imageset", `${layer.toLowerCase()}.png`), png);
 }
 
+// Without a scale: a picture that only exists as "3x" does not show on the Mac.
 for (const [name, file] of [["CoinFront", front], ["CoinBack", back]]) {
   const dir = join(xc, `${name}.imageset`);
   await write(join(dir, `${name}.png`), await coin(file, 720));
-  await json(join(dir, "Contents.json"), { images: [{ filename: `${name}.png`, idiom: "universal", scale: "3x" }], info });
+  await json(join(dir, "Contents.json"), { images: [{ filename: `${name}.png`, idiom: "universal" }], info });
 }
 
 const rgb = (h) => ({ red: `0x${h.slice(1, 3)}`, green: `0x${h.slice(3, 5)}`, blue: `0x${h.slice(5, 7)}`, alpha: "1.000" });

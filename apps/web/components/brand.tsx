@@ -1,9 +1,9 @@
 import { cn } from "@/lib/utils";
 
-/** The Batzio coin, small. */
-export function BrandMark({ className }: { className?: string }) {
+/** The Batzio coin: the brand mark, and Batzi's face. It spins while Batzi works. */
+export function Coin({ className, working }: { className?: string; working?: boolean }) {
   return (
-    <picture className={cn("inline-block size-8 shrink-0 rounded-full drop-shadow-[0_1px_2px_rgb(12_28_52/0.35)]", className)}>
+    <picture className={cn("inline-block size-8 shrink-0 rounded-full", working && "motion-safe:animate-coin", className)}>
       <source type="image/avif" srcSet="/brand/coin-front-160.avif" />
       <source type="image/webp" srcSet="/brand/coin-front-160.webp" />
       <img src="/brand/coin-front-160.png" alt="" width={160} height={160} className="size-full" />
@@ -11,11 +11,11 @@ export function BrandMark({ className }: { className?: string }) {
   );
 }
 
-export function Brand({ className, tone = "default" }: { className?: string; tone?: "default" | "inverted" }) {
+export function Brand({ className }: { className?: string }) {
   return (
     <span className={cn("inline-flex items-center gap-2.5", className)}>
-      <BrandMark />
-      <span className={cn("font-brand text-xl leading-none font-bold tracking-[0.14em] uppercase", tone === "inverted" ? "text-white" : "text-metal")}>Batzio</span>
+      <Coin />
+      <span className="font-display text-[1.375rem] leading-none font-bold tracking-[-0.02em]">Batzio</span>
     </span>
   );
 }

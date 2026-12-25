@@ -11,7 +11,7 @@ const SHADOW = "shadow-[0_40px_80px_-30px_rgb(15_30_60/0.55)]";
 function IPhone({ shot, className }: { shot: Shot; className?: string }) {
   return (
     <div className={cn("@container", className)}>
-      <div className={cn("relative rounded-[16cqw] bg-gradient-to-b from-zinc-400 via-zinc-600 to-zinc-700 p-[3.2cqw]", SHADOW)}>
+      <div className={cn("relative rounded-[16cqw] bg-zinc-800 p-[3.2cqw]", SHADOW)}>
         <span className="absolute top-[18%] -left-[1.2cqw] h-[6%] w-[1.4cqw] rounded-l bg-zinc-500" />
         <span className="absolute top-[27%] -left-[1.2cqw] h-[9%] w-[1.4cqw] rounded-l bg-zinc-500" />
         <span className="absolute top-[24%] -right-[1.2cqw] h-[12%] w-[1.4cqw] rounded-r bg-zinc-500" />
@@ -42,7 +42,7 @@ function AndroidPhone({ shot, className }: { shot: Shot; className?: string }) {
 function IPad({ shot, className }: { shot: Shot; className?: string }) {
   return (
     <div className={cn("@container", className)}>
-      <div className={cn("relative rounded-[6.5cqw] bg-gradient-to-b from-zinc-500 to-zinc-700 p-[3cqw]", SHADOW)}>
+      <div className={cn("relative rounded-[6.5cqw] bg-zinc-800 p-[3cqw]", SHADOW)}>
         <div className="overflow-hidden rounded-[4cqw] bg-black">
           <img src={shot.src} width={shot.width} height={shot.height} alt={shot.alt} loading="lazy" decoding="async" className="block h-auto w-full" />
         </div>
@@ -101,7 +101,7 @@ export async function NativeApps() {
       </div>
       <ul className="flex flex-wrap justify-center gap-2">
         {platforms.map((p) => (
-          <li key={p.label} className="neu-chip">
+          <li key={p.label} className="bg-card text-card-foreground inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm font-medium [&_svg]:size-4">
             <p.icon /> {p.label}
           </li>
         ))}

@@ -75,7 +75,7 @@ export function MoveIn({ tenant, defaultUrl, last }: { tenant: string; defaultUr
       <div className="grid items-start gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
-            <span className="bg-metal flex size-10 items-center justify-center rounded-xl text-white">
+            <span className="bg-accent text-primary flex size-10 items-center justify-center rounded-lg">
               <Truck className="size-5" />
             </span>
             <CardTitle className="font-display pt-2 text-xl">{t("Bring your books over")}</CardTitle>

@@ -4,8 +4,10 @@ import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.time.Instant
 import java.time.LocalDate
+import java.time.Month
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
 import kotlin.math.abs
 
 /** Swiss number, money and date formatting, matching the web (1’234.50). */
@@ -38,6 +40,8 @@ object Fmt {
         val instant = runCatching { Instant.parse(iso) }.getOrNull() ?: return date(iso)
         return DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(zurich).format(instant)
     }
+    /** “November 2026”. */
+    fun month(year: Int?, month: Int?): String = if (year == null || month == null || month !in 1..12) "" else "${Month.of(month).getDisplayName(TextStyle.FULL_STANDALONE, I18n.formattingLocale)} $year"
     fun duration(minutes: Double?): String = minutes?.let { val m = Math.round(it).toInt(); "${m / 60}:${"%02d".format(m % 60)} h" } ?: ""
     fun bytes(size: Long): String = when {
         size < 1024 -> "$size B"

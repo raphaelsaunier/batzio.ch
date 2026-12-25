@@ -18,6 +18,7 @@ struct RecordFormView: View {
     @State private var message: String?
     @State private var loaded = false
     @State private var saving = false
+    @State private var editing: ChildRow?
 
     private var res: ResourceSchema? { app.bootstrap?.resource(resource) }
 
@@ -38,25 +39,27 @@ struct RecordFormView: View {
     }
 
     @ViewBuilder private func form(_ res: ResourceSchema) -> some View {
-        let editable = res.fields.filter { $0.isEditable && !(id != nil && ($0.createOnly ?? false)) && $0.name != "id" }
+        let isEditable = { (f: FieldDef) in f.isEditable && !(id != nil && (f.createOnly ?? false)) && f.name != "id" }
+        let purchase = ["purchase_orders", "bills"].contains(res.name)
         Form {
             if let message {
                 Section { Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(Color.bzDestructive) }
             }
-            ForEach(Array(res.sections(editable).enumerated()), id: \.offset) { _, section in
-                Section(section.title ?? "") {
+            ForEach(res.sections(where: isEditable)) { section in
+                Section {
                     ForEach(section.fields) { field in
                         FieldEditor(field: field, value: binding(field.name), labels: labels[field.name] ?? [:], error: errors[field.name])
                     }
+                } header: {
+                    if let title = section.title { Text(title) }
                 }
             }
             ForEach(res.children) { child in
                 ChildrenEditor(
                     child: child,
-                    rows: Binding(get: { values[child.name]?.array?.compactMap(\.object) ?? [] }, set: { values[child.name] = .array($0.map { .object($0) }) }),
-                    labels: labels,
+                    rows: rows(of: child),
                     totals: res.isDocument && child.name == "positions" ? totals : nil,
-                    purchase: ["purchase_orders", "bills"].contains(res.name)
+                    editing: $editing
                 )
             }
             if let totals, res.isDocument {
@@ -66,16 +69,25 @@ struct RecordFormView: View {
                         LabeledContent(L("VAT {rate}%", ["rate": Fmt.number(v.rate)]), value: Fmt.amount(v.vat))
                     }
                     if totals.rounding != 0 { LabeledContent(L("Rounding"), value: Fmt.amount(totals.rounding)) }
-                    LabeledContent { Text(Fmt.money(totals.total, currency: values["currency_code"]?.string ?? "CHF")).font(.bzNumber(17, weight: .bold)) } label: { Text(L("Total")).bold() }
+                    LabeledContent { Text(Fmt.money(totals.total, currency: values["currency_code"]?.string ?? "CHF")).foregroundStyle(.primary) } label: { Text(L("Total")) }
+                        .font(.title3.bold())
                 }
             }
         }
         .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
+        .monospacedDigit()
+        .readableWidth()
+        // On a section, every row would try to present it and the first tap would do nothing.
+        .sheet(item: $editing) { target in
+            let rows = rows(of: target.child)
+            if rows.wrappedValue.indices.contains(target.index) {
+                ChildRowEditor(child: target.child, row: rows[target.index], labels: labels, purchase: purchase)
+            }
+        }
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button {
-                    Task { await save(res, fields: editable) }
+                    Task { await save(res, fields: res.fields.filter(isEditable)) }
                 } label: {
                     if saving { ProgressView().controlSize(.small) } else { Text(L("Save")) }
                 }
@@ -84,6 +96,10 @@ struct RecordFormView: View {
             }
         }
         .task(id: totalsKey) { await refreshTotals(res) }
+    }
+
+    private func rows(of child: ChildDef) -> Binding<[Record]> {
+        Binding(get: { values[child.name]?.array?.compactMap(\.object) ?? [] }, set: { values[child.name] = .array($0.map { .object($0) }) })
     }
 
     private func binding(_ name: String) -> Binding<JSONValue?> {
@@ -158,25 +174,29 @@ struct RecordFormView: View {
     }
 }
 
+private struct ChildRow: Identifiable {
+    let child: ChildDef
+    let index: Int
+    var id: String { "\(child.name).\(index)" }
+}
+
+private extension ChildDef {
+    var editable: [FieldDef] { fields.filter { $0.isEditable && $0.name != "id" && $0.name != "sort" } }
+}
+
 /// Positions and other child rows: add, edit, reorder, remove.
-struct ChildrenEditor: View {
-    @Environment(AppModel.self) private var app
+private struct ChildrenEditor: View {
     let child: ChildDef
     @Binding var rows: [Record]
-    let labels: Labels
     var totals: DocumentTotals?
-    var purchase = false
-    @State private var editing: EditingRow?
-
-    struct EditingRow: Identifiable { let index: Int; var id: Int { index } }
+    @Binding var editing: ChildRow?
 
     private var typeField: FieldDef? { child.fields.first { $0.name == "type" && $0.type == .enum } }
-    private var editable: [FieldDef] { child.fields.filter { $0.isEditable && $0.name != "id" && $0.name != "sort" } }
 
     var body: some View {
         Section {
             ForEach(rows.indices, id: \.self) { i in
-                Button { editing = EditingRow(index: i) } label: { summary(i) }.buttonStyle(.plain)
+                Button { editing = ChildRow(child: child, index: i) } label: { summary(i) }.buttonStyle(.plain)
             }
             .onDelete { rows.remove(atOffsets: $0) }
             .onMove { rows.move(fromOffsets: $0, toOffset: $1) }
@@ -190,20 +210,15 @@ struct ChildrenEditor: View {
         } header: {
             Text(child.label)
         }
-        .sheet(item: $editing) { e in
-            if rows.indices.contains(e.index) {
-                ChildRowEditor(child: child, fields: editable, row: $rows[e.index], labels: labels, purchase: purchase)
-            }
-        }
     }
 
     private func add(type: String?) {
         var row: Record = [:]
-        for f in editable { if let d = f.default { row[f.name] = d } }
+        for f in child.editable { if let d = f.default { row[f.name] = d } }
         if let type { row["type"] = .string(type) }
         if row["quantity"] == nil, child.fields.contains(where: { $0.name == "quantity" }) { row["quantity"] = 1 }
         rows.append(row)
-        editing = EditingRow(index: rows.count - 1)
+        editing = ChildRow(child: child, index: rows.count - 1)
     }
 
     @ViewBuilder private func summary(_ i: Int) -> some View {
@@ -214,17 +229,15 @@ struct ChildrenEditor: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(main.components(separatedBy: "\n").first ?? main).lineLimit(1)
                 if let q = row["quantity"]?.double, let p = row["unit_price"]?.double {
-                    Text("\(Fmt.number(q)) × \(Fmt.amount(p))").font(.bzBody(12)).foregroundStyle(.secondary)
+                    Text("\(Fmt.number(q)) × \(Fmt.amount(p))").font(.subheadline).foregroundStyle(.secondary)
                 } else if let amount = row["amount"]?.double {
-                    Text(Fmt.amount(amount)).font(.bzBody(12)).foregroundStyle(.secondary)
+                    Text(Fmt.amount(amount)).font(.subheadline).foregroundStyle(.secondary)
                 }
             }
             Spacer()
-            if let line = totals?.lines[safe: i] {
-                Text(Fmt.amount(line.subtotal ?? line.total)).font(.bzNumber(14))
-            }
+            if let line = totals?.lines[safe: i] { Text(Fmt.amount(line.subtotal ?? line.total)) }
         }
-        .contentShape(Rectangle())
+        .contentShape(.rect)
     }
 }
 
@@ -232,7 +245,6 @@ private struct ChildRowEditor: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     let child: ChildDef
-    let fields: [FieldDef]
     @Binding var row: Record
     let labels: Labels
     let purchase: Bool
@@ -240,7 +252,7 @@ private struct ChildRowEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                ForEach(fields) { field in
+                ForEach(child.editable) { field in
                     FieldEditor(field: field, value: Binding(get: { row[field.name] }, set: { new in
                         let old = row[field.name]
                         row[field.name] = new

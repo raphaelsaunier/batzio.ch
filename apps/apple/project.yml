@@ -33,10 +33,6 @@ targets:
     supportedDestinations: [iOS, macOS, visionOS]
     sources:
       - path: Batzio
-      - path: ../../packages/tokens/fonts/font/bricolage_grotesque.ttf
-        buildPhase: resources
-      - path: ../../packages/tokens/fonts/font/inter.ttf
-        buildPhase: resources
       # The engine for working on this device (packages/local, `pnpm gen`).
       - path: ../../packages/local/bundle/batzio-local.js
         buildPhase: resources

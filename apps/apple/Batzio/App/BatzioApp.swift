@@ -5,10 +5,6 @@ import SwiftUI
 struct BatzioApp: App {
     @State private var model = AppModel()
 
-    init() {
-        BZFonts.register()
-    }
-
     var body: some Scene {
         WindowGroup {
             RootView()
@@ -24,9 +20,9 @@ struct BatzioApp: App {
 
         #if os(visionOS)
         WindowGroup(id: "batzi") {
-            BatziPanel()
+            NavigationStack { BatziPanel() }
                 .environment(model)
-                .font(.bzBody())
+                .tint(.bzPrimary)
         }
         .defaultSize(width: 460, height: 760)
         #endif
@@ -35,6 +31,7 @@ struct BatzioApp: App {
         Settings {
             NavigationStack { SettingsView() }
                 .environment(model)
+                .tint(.bzPrimary)
                 .frame(minWidth: 620, minHeight: 520)
                 .preferredColorScheme(model.colorScheme)
         }
@@ -48,6 +45,8 @@ struct BatzioCommands: Commands {
 
     var body: some Commands {
         CommandGroup(after: .newItem) {
+            Button(L("Tell Batzio…")) { model.tell() }
+                .keyboardShortcut("k", modifiers: .command)
             Button(L("Ask Batzi")) { model.showBatzi.toggle() }
                 .keyboardShortcut("j", modifiers: .command)
             Button(L("Today")) { model.go(.today) }

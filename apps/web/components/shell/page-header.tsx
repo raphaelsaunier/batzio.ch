@@ -23,10 +23,10 @@ export function PageHeader({
   className?: string;
 }) {
   return (
-    <div className={cn("border-b bg-card/40", className)}>
-      <div className="mx-auto max-w-[1400px] px-4 py-5 sm:px-6">
+    <div className={className}>
+      <div className="mx-auto max-w-[1400px] px-4 pt-3 pb-1 sm:px-6">
         {crumbs && crumbs.length > 0 && (
-          <nav className="mb-2 flex print:hidden flex-wrap items-center gap-1 text-xs text-muted-foreground">
+          <nav className="mb-2 flex print:hidden flex-wrap items-center gap-1 text-[0.8125rem] text-muted-foreground">
             {crumbs.map((c, i) => (
               <span key={i} className="inline-flex items-center gap-1">
                 {i > 0 && <ChevronRight className="size-3 opacity-60" />}
@@ -42,11 +42,11 @@ export function PageHeader({
           </nav>
         )}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0 space-y-1">
-            <h1 className="truncate text-2xl font-semibold tracking-tight">{title}</h1>
-            {description && <div className="text-sm text-muted-foreground">{description}</div>}
+          <div className="min-w-0 flex-1 space-y-1">
+            <h1 className="text-[1.75rem] leading-tight font-semibold">{title}</h1>
+            {description && <div className="text-[0.9375rem] text-muted-foreground">{description}</div>}
           </div>
-          {actions && <div className="flex flex-wrap items-center gap-2 print:hidden">{actions}</div>}
+          {actions && <div className="flex flex-wrap items-center gap-2 sm:max-w-[65%] sm:shrink-0 sm:justify-end print:hidden">{actions}</div>}
         </div>
         {children}
       </div>
@@ -55,5 +55,5 @@ export function PageHeader({
 }
 
 export function PageBody({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <div className={cn("mx-auto max-w-[1400px] space-y-6 px-4 py-6 sm:px-6", className)}>{children}</div>;
+  return <div className={cn("mx-auto max-w-[1400px] space-y-5 px-4 pt-4 pb-10 sm:px-6", className)}>{children}</div>;
 }

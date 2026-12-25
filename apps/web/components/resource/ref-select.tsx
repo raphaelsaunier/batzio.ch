@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import { useT } from "@batzio/i18n/react";
 
 /**
- * Pickers look like the other fields (flat, squircle), not like buttons. Their lists render in
+ * Pickers look like the other fields (white, outlined), not like buttons. Their lists render in
  * place, often right inside a Field, so list widths are set on [popover] to beat its `*:w-full`.
  */
 const TRIGGER =

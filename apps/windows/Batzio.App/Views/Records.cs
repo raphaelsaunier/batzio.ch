@@ -4,61 +4,52 @@ using Batzio.Core.Api;
 using Batzio.Core.Format;
 using Batzio.Core.Models;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 using static Batzio.App.Localization;
 
 namespace Batzio.App.Views;
 
 using Labels = Dictionary<string, Dictionary<string, string>>;
 
-/// <summary>Any module's list: search, status filter, paging, totals, export.</summary>
+/// <summary>Any module's list: search, status filter, paging, totals, export. Columns when there is room, two-line rows when not.</summary>
 public sealed class ResourceListView : UserControl
 {
-    private readonly TextBox _search = new() { PlaceholderText = L("Search"), MinWidth = 280 };
+    private const double ColumnsFrom = 880;
+
+    private readonly AutoSuggestBox _search = new() { PlaceholderText = L("Search this list"), QueryIcon = new SymbolIcon(Symbol.Find), Width = 320 };
     private readonly ComboBox _status = new() { MinWidth = 180 };
-    private readonly StackPanel _rows = new() { Spacing = 10 };
-    private readonly TextBlock _summary = Ui.Muted("");
+    private readonly ContentControl _header = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
+    private readonly ContentControl _list = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private readonly Button _more;
     private readonly List<JsonObject> _loaded = [];
     private readonly Labels _labels = [];
     private readonly Dictionary<string, string> _titles = [];
+    private TextBlock _summary = Ui.Muted("");
     private string _resource;
     private int _total;
+    private int _request;
+    private bool _starting;
+    private bool _wide;
 
-    public ResourceListView(string resource, List<NavTab>? tabs = null)
+    public ResourceListView(string resource, NavItem? item = null)
     {
         _resource = resource;
-        _more = Ui.Button(L("More"), async () => await LoadAsync(false));
-        var state = AppState.Current;
-        var top = Ui.Stack(14);
-        var family = (tabs ?? []).Where(t => t.Target.Kind == "resource" && t.Target.Id is null && t.Target.Create != true).ToList();
-        if (family.Count > 1)
-        {
-            top.Children.Add(Ui.Flow(family.Select(t => (UIElement)Ui.Button(t.Title, async () =>
-            {
-                _resource = t.Target.Resource!;
-                BuildFilters();
-                await LoadAsync(true);
-            }, prominent: t.Target.Resource == _resource, compact: true))));
-        }
-        var title = Ui.H1(state.Bootstrap?.Resource(resource)?.LabelPlural ?? resource);
-        var toolbar = Ui.Row(10, _search, _status);
-        var export = Ui.Button(L("Export to Excel"), async () =>
-        {
-            var q = Query();
-            q["format"] = "xlsx";
-            q.Remove("limit");
-            await Files.OpenAsync(await state.Api.DownloadAsync("/" + _resource, q));
-        }, compact: true, icon: "FileSpreadsheet");
-        toolbar.Children.Add(export);
-        var res = state.Bootstrap?.Resource(resource);
-        if (res?.CanCreate == true) toolbar.Children.Add(Ui.Button(res.Label, () => state.Push(new Route.Form(_resource)), prominent: true, icon: "Plus"));
-        top.Children.Add(title);
-        top.Children.Add(toolbar);
-        top.Children.Add(_summary);
-        top.Children.Add(_rows);
-        top.Children.Add(_more);
-        Content = Ui.Page(top, 1100);
+        _more = Ui.Button(L("More"), () => LoadAsync(false));
+        _more.Visibility = Visibility.Collapsed;
+        AutomationProperties.SetName(_search, L("Search this list"));
+        AutomationProperties.SetName(_status, L("Status"));
+
+        var page = Ui.Stack(16, _header);
+        var family = (item?.Tabs ?? []).Where(t => t.Target.Kind == "resource" && t.Target.Id is null && t.Target.Create != true).ToList();
+        if (family.Count > 1) page.Children.Add(Family(item!, family));
+        page.Children.Add(Ui.Flow([_search, _status]));
+        page.Children.Add(_list);
+        page.Children.Add(_more);
+        Content = Ui.Page(page, 1300);
+
         CancellationTokenSource? typing = null;
         _search.TextChanged += async (_, _) =>
         {
@@ -66,22 +57,61 @@ public sealed class ResourceListView : UserControl
             var cts = typing = new CancellationTokenSource();
             try { await Task.Delay(250, cts.Token); await LoadAsync(true); } catch (TaskCanceledException) { }
         };
-        _status.SelectionChanged += async (_, _) => await LoadAsync(true);
-        BuildFilters();
-        _ = LoadAsync(true);
+        _status.SelectionChanged += async (_, _) => { if (!_starting && _status.SelectedItem is not null) await LoadAsync(true); };
+        SizeChanged += (_, e) => { if (_loaded.Count > 0 && (e.NewSize.Width >= ColumnsFrom) != _wide) Render(); };
+        Start();
     }
 
     private ResourceSchema? Res => AppState.Current.Bootstrap?.Resource(_resource);
 
-    private void BuildFilters()
+    /// <summary>Related modules that share one entry in the navigation.</summary>
+    private ScrollViewer Family(NavItem item, List<NavTab> tabs)
     {
+        var bar = new SelectorBar();
+        foreach (var t in tabs) bar.Items.Add(new SelectorBarItem { Text = t.Title, Tag = t, IsSelected = t.Target.Resource == _resource });
+        bar.SelectionChanged += (_, _) =>
+        {
+            if (bar.SelectedItem?.Tag is not NavTab tab || tab.Target.Resource == _resource) return;
+            _resource = tab.Target.Resource!;
+            // Going back from a record leads to this tab, not to the first one.
+            var stack = AppState.Current.Stack;
+            if (stack[^1] is Route.Home) stack[^1] = new Route.Home(tab.Target, item.Title);
+            Start();
+        };
+        return new ScrollViewer { Content = bar, HorizontalScrollMode = ScrollMode.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollMode = ScrollMode.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled };
+    }
+
+    /// <summary>Title, commands, filters and first page of the current module.</summary>
+    private void Start()
+    {
+        var state = AppState.Current;
+        var res = Res;
+        _loaded.Clear();
+        _summary = Ui.Muted("");
+        _more.Visibility = Visibility.Collapsed;
+        var commands = new List<UIElement>();
+        if (res is not null)
+        {
+            commands.Add(Ui.Command(L("Export to Excel"), "FileSpreadsheet", async () =>
+            {
+                var q = Query();
+                q["format"] = "xlsx";
+                q.Remove("limit");
+                await Files.OpenAsync(await state.Api.DownloadAsync("/" + _resource, q));
+            }));
+            if (res.CanCreate) commands.Add(Ui.Button(L("New {label}", ("label", res.Label)), () => state.Push(new Route.Form(_resource)), primary: true, icon: "Plus"));
+        }
+        _header.Content = Ui.Header(res?.LabelPlural ?? _resource, _summary, [.. commands]);
+
+        _starting = true;
         _status.Items.Clear();
-        var options = Res?.StatusDef?.Options;
-        _status.Visibility = options is null ? Visibility.Collapsed : Visibility.Visible;
-        if (options is null) return;
-        _status.Items.Add(new ComboBoxItem { Content = L("All"), Tag = null });
-        foreach (var o in options) _status.Items.Add(new ComboBoxItem { Content = o.Label, Tag = o.Value });
+        _status.Items.Add(new ComboBoxItem { Content = L("All") });
+        foreach (var o in res?.StatusDef?.Options ?? []) _status.Items.Add(new ComboBoxItem { Content = o.Label, Tag = o.Value });
         _status.SelectedIndex = 0;
+        _status.Visibility = _status.Items.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        _starting = false;
+        _list.Content = res is null ? Ui.Empty(L("This module is not available to your role.")) : Ui.Loading();
+        _ = LoadAsync(true);
     }
 
     private Dictionary<string, string?> Query()
@@ -94,47 +124,124 @@ public sealed class ResourceListView : UserControl
 
     private async Task LoadAsync(bool reset)
     {
-        var res = Res;
-        if (res is null) { _rows.Children.Clear(); _rows.Children.Add(Ui.Empty(L("This module is not available to your role."))); return; }
+        if (Res is not { } res) return;
+        // Only the latest request counts: an earlier, slower answer must not replace it.
+        var request = ++_request;
         var q = Query();
         q["offset"] = reset ? "0" : _loaded.Count.ToString();
         try
         {
             var page = await AppState.Current.Api.GetAsync<RecordList>($"/app/records/{res.Name}", q);
-            if (reset) { _loaded.Clear(); _labels.Clear(); _titles.Clear(); _rows.Children.Clear(); }
+            if (request != _request) return;
+            if (reset) { _loaded.Clear(); _labels.Clear(); _titles.Clear(); }
             _loaded.AddRange(page.Rows);
-            foreach (var (k, v) in page.Labels ?? []) _labels[k] = v;
+            foreach (var (k, v) in page.Labels ?? [])
+            {
+                if (_labels.TryGetValue(k, out var known)) foreach (var (id, label) in v) known[id] = label;
+                else _labels[k] = v;
+            }
             foreach (var (k, v) in page.Titles ?? []) _titles[k] = v;
             _total = page.Total;
-            foreach (var row in page.Rows) _rows.Children.Add(Row(res, row));
-            var money = res.ListFields.FirstOrDefault(f => f.Type == "money");
+            var money = Money(res);
             _summary.Text = L("{n} records", ("n", _total)) + (money is not null && page.Totals?.GetValueOrDefault(money.Name) is { } sum ? $" · {money.Label}: {Fmt.Money(sum)}" : "");
             _more.Visibility = _loaded.Count < _total ? Visibility.Visible : Visibility.Collapsed;
-            if (_loaded.Count == 0) _rows.Children.Add(res.Empty is { } e && _search.Text.Length == 0 ? Ui.Empty(e.Title, e.Text) : Ui.Empty(L("Nothing found")));
+            Render();
         }
-        catch (ApiException e) { AppState.Current.Report(e); }
+        catch (ApiException e)
+        {
+            if (request != _request) return;
+            if (_loaded.Count == 0) _list.Content = Ui.Error(e.Message, () => LoadAsync(true)); else AppState.Current.Report(e);
+        }
     }
 
-    private UIElement Row(ResourceSchema res, JsonObject row)
+    private static FieldDef? Money(ResourceSchema res) => res.ListFields.FirstOrDefault(f => f.Type == "money");
+    private static int Id(JsonObject row) => row["id"].Int() ?? 0;
+    private string Title(JsonObject row) => _titles.GetValueOrDefault(Id(row).ToString()) ?? $"#{Id(row)}";
+
+    /// <summary>A field's text, unless it only repeats the row's title.</summary>
+    private string Detail(FieldDef f, JsonObject row)
     {
-        var id = row["id"].Int() ?? 0;
-        var title = _titles.GetValueOrDefault(id.ToString()) ?? $"#{id}";
-        var money = res.ListFields.FirstOrDefault(f => f.Type == "money");
-        var details = res.ListFields.Where(f => f.Name != money?.Name && f.Name != res.StatusField && f.Type != "boolean").Take(3)
-            .Select(f => FieldText.Text(f, row[f.Name], _labels)).Where(t => t.Length > 0 && t != title);
-        var grid = new Grid { ColumnSpacing = 12 };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.Children.Add(Ui.Stack(2, Ui.Strong(title, 15), Ui.Muted(string.Join(" · ", details))));
-        var right = Ui.Stack(4);
-        right.HorizontalAlignment = HorizontalAlignment.Right;
-        if (money is not null) right.Children.Add(Ui.Number(FieldText.Text(money, row[money.Name]), 15, true));
-        if (res.StatusDef?.Option(row[res.StatusField!]) is { } o) right.Children.Add(Ui.Badge(o.Label, o.Tone));
-        Grid.SetColumn(right, 1);
-        grid.Children.Add(right);
-        var button = new Button { Content = grid, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, CornerRadius = new CornerRadius(16), Padding = new Thickness(16, 12, 16, 12) };
-        button.Click += (_, _) => AppState.Current.Push(new Route.Record(res.Name, id));
-        return button;
+        var text = FieldText.Text(f, row[f.Name], _labels).ReplaceLineEndings(" ");
+        return text == Title(row) ? "" : text;
+    }
+
+    private void Render()
+    {
+        if (Res is not { } res) return;
+        _wide = ActualWidth >= ColumnsFrom;
+        if (_loaded.Count == 0)
+        {
+            var filtered = _search.Text.Length > 0 || _status.SelectedIndex > 0;
+            _list.Content = Ui.Card(res.Empty is { } e && !filtered ? Ui.Empty(e.Title, e.Text) : Ui.Empty(L("Nothing found")));
+            return;
+        }
+        var money = Money(res);
+        var details = res.ListFields.Where(f => f.Name != money?.Name && f.Name != res.StatusField && f.Type is not ("boolean" or "json") && _loaded.Any(r => Detail(f, r).Length > 0)).Take(3).ToList();
+
+        var rows = new List<UIElement>();
+        if (_wide)
+        {
+            var heads = new List<FrameworkElement> { Ui.Caption(res.Label) };
+            heads.AddRange(details.Select(f => Ui.Caption(f.Label)));
+            if (res.StatusDef is { } status) heads.Add(Ui.Caption(status.Label));
+            if (money is not null) heads.Add(Ui.Number(money.Label, "BzCaptionTextStyle"));
+            rows.Add(Ui.PlainRow(Columns(res, details.Count, heads)));
+        }
+        foreach (var row in _loaded)
+        {
+            var id = Id(row);
+            var title = Title(row);
+            var texts = details.Select(f => Detail(f, row)).ToList();
+            var amount = money is null ? null : FieldText.Text(money, row[money.Name]);
+            var state = res.StatusDef?.Option(row[res.StatusField!]);
+            UIElement content = _wide ? Wide(res, title, texts, state, amount) : Narrow(title, texts, state, amount);
+            string?[] spoken = [title, .. texts, state?.Label, amount];
+            rows.Add(Ui.RowButton(content, string.Join(", ", spoken.Where(t => !string.IsNullOrEmpty(t))), () => AppState.Current.Push(new Route.Record(res.Name, id))));
+        }
+        _list.Content = Ui.Rows(rows);
+    }
+
+    private static Grid Wide(ResourceSchema res, string title, List<string> texts, FieldOption? state, string? amount)
+    {
+        var cells = new List<FrameworkElement> { Ui.Strong(title) };
+        cells.AddRange(texts.Select(Ui.Body));
+        foreach (var t in cells.OfType<TextBlock>()) t.TextWrapping = TextWrapping.NoWrap;
+        if (res.StatusDef is not null) cells.Add(state is null ? Ui.Body("") : Ui.Badge(state.Label, state.Tone));
+        if (amount is not null) cells.Add(Ui.Number(amount));
+        return Columns(res, texts.Count, cells);
+    }
+
+    private static Grid Narrow(string title, List<string> texts, FieldOption? state, string? amount)
+    {
+        var lead = Ui.Stack(0, Ui.Strong(title));
+        if (string.Join(" · ", texts.Where(t => t.Length > 0)) is { Length: > 0 } detail) lead.Children.Add(Ui.Muted(detail));
+        var trail = Ui.Stack(4);
+        if (!string.IsNullOrEmpty(amount)) trail.Children.Add(Ui.Number(amount));
+        if (state is not null)
+        {
+            var badge = Ui.Badge(state.Label, state.Tone);
+            badge.HorizontalAlignment = HorizontalAlignment.Right;
+            trail.Children.Add(badge);
+        }
+        return Ui.Line(0, 12, lead, trail);
+    }
+
+    /// <summary>The same columns for the header and every row: title, details, status, amount.</summary>
+    private static Grid Columns(ResourceSchema res, int details, List<FrameworkElement> cells)
+    {
+        var grid = new Grid { ColumnSpacing = 16 };
+        for (var c = 0; c < cells.Count; c++)
+        {
+            var width = c == 0 ? new GridLength(3, GridUnitType.Star)
+                : c <= details ? new GridLength(2, GridUnitType.Star)
+                : c == details + 1 && res.StatusDef is not null ? new GridLength(160)
+                : new GridLength(130);
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
+            cells[c].VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(cells[c], c);
+            grid.Children.Add(cells[c]);
+        }
+        return grid;
     }
 }
 
@@ -150,212 +257,189 @@ public sealed class RecordView : UserControl
         {
             var record = screen.Record;
             var labels = screen.Labels ?? [];
-            var page = Ui.Stack(18);
 
-            var header = Ui.Stack(8, Ui.H1(screen.Title));
-            var badges = Ui.Row(8, Ui.Muted(res.Label, 14));
-            if (res.StatusDef?.Option(record[res.StatusField!]) is { } o) badges.Children.Add(Ui.Badge(o.Label, o.Tone));
-            if (screen.Archived) badges.Children.Add(Ui.Badge(L("Archived"), "muted"));
-            header.Children.Add(badges);
-            var figures = Ui.Row(28);
-            foreach (var f in res.Fields.Where(f => f.Type == "money" && f.List == true && !FieldText.IsEmpty(record[f.Name])).Take(3))
-                figures.Children.Add(Ui.Stack(2, Ui.TermLabel(f.Label, f.Term), Ui.H1(Fmt.Amount(record[f.Name].Num()), 24)));
-            header.Children.Add(figures);
-            if (screen.Locked is { } locked) header.Children.Add(Ui.Muted("🔒 " + locked));
-            page.Children.Add(Ui.Card(header));
+            var chips = new List<UIElement> { Ui.Muted(res.Label) };
+            if (res.StatusDef?.Option(record[res.StatusField!]) is { } o) chips.Add(Ui.Badge(o.Label, o.Tone));
+            if (screen.Archived) chips.Add(Ui.Badge(L("Archived"), "muted"));
+            var page = Ui.Stack(16, Ui.Header(screen.Title, Ui.Flow(chips), Commands(res, id, screen)));
+            if (screen.Locked is { } locked) page.Children.Add(Ui.Message(locked, InfoBarSeverity.Informational));
 
-            var actions = new List<UIElement>();
-            if (screen.CanEdit && !res.ReadOnly) actions.Add(Ui.Button(L("Edit"), () => state.Push(new Route.Form(resource, id)), icon: "FilePen"));
-            if (screen.Pdf is { } pdf) actions.Add(Ui.Button("PDF", async () => await Files.OpenAsync(await state.Api.DownloadAsync(pdf)), icon: "FileText"));
-            for (var i = 0; i < screen.Actions.Count; i++)
-                if (res.Action(screen.Actions[i]) is { } a) actions.Add(ActionButton(res, id, a, i == 0, refresh));
-            actions.Add(Ui.Button(L("Ask Batzi about this"), async () =>
-            {
-                state.Push(new Route.Batzi());
-                await state.Batzi.SendAsync(L("About {label} {title}: ", ("label", res.Label), ("title", screen.Title)));
-            }, icon: "Sparkles"));
-            if (screen.CanDelete)
-            {
-                actions.Add(Ui.Button(res.SoftDelete ? L("Archive") : L("Delete"), async () =>
-                {
-                    var dialog = new ContentDialog { Title = res.SoftDelete ? L("Archive this record?") : L("Delete this record?"), PrimaryButtonText = res.SoftDelete ? L("Archive") : L("Delete"), CloseButtonText = L("Cancel"), XamlRoot = XamlRoot };
-                    if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-                    await state.Api.SendAsync<JsonNode>("DELETE", $"/{resource}/{id}");
-                    state.Toast(res.SoftDelete ? L("Archived") : L("Deleted"));
-                    state.Pop();
-                }, icon: "Trash2"));
-            }
-            page.Children.Add(Ui.Flow(actions, 10));
+            var main = Ui.Stack(24);
+            var figures = res.Fields.Where(f => f.Type == "money" && f.List == true && !FieldText.IsEmpty(record[f.Name])).Take(3)
+                .Select((f, i) => (UIElement)Figure(f, record, big: i == 0)).ToList();
+            if (figures.Count > 0) main.Children.Add(Ui.Card(Ui.Flow(figures, 32)));
 
             var visible = res.Fields.Where(f => f.Hidden != true && f.Type != "json" && f.Name != "id" && !FieldText.IsEmpty(record[f.Name]));
             foreach (var (section, fields) in FieldText.Sections(visible))
-            {
-                var card = Ui.Stack(8);
-                if (section is not null) card.Children.Add(Ui.Section(section));
-                foreach (var f in fields)
-                {
-                    var row = new Grid { ColumnSpacing = 16 };
-                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(220) });
-                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                    row.Children.Add(Ui.TermLabel(f.Label, f.Term));
-                    UIElement value;
-                    if (f.Name == res.StatusField && f.Option(record[f.Name]) is { } so) value = Ui.Badge(so.Label, so.Tone);
-                    else if (f.Type == "ref" && f.Ref is { } target && record[f.Name].Int() is { } refId)
-                    {
-                        var link = new HyperlinkButton { Content = FieldText.Text(f, record[f.Name], labels), Padding = new Thickness(0) };
-                        link.Click += (_, _) => state.Push(new Route.Record(target, refId));
-                        value = link;
-                    }
-                    else { var t = Ui.Body(FieldText.Text(f, record[f.Name], labels)); t.IsTextSelectionEnabled = true; value = t; }
-                    Grid.SetColumn((FrameworkElement)value, 1);
-                    row.Children.Add(value);
-                    card.Children.Add(row);
-                }
-                page.Children.Add(Ui.Card(card));
-            }
-
+                main.Children.Add(Ui.Group(section, Ui.Rows(fields.Select(f => Ui.Fact(Ui.TermLabel(f.Label, f.Term), Value(res, f, record, labels))))));
             foreach (var child in res.Children ?? [])
-            {
-                if (record[child.Name] is not JsonArray rows || rows.Count == 0) continue;
-                var shown = child.Fields.Where(f => f.Hidden != true && f.Type != "json" && f.Name is not ("id" or "sort") && rows.Any(r => !FieldText.IsEmpty(r?[f.Name]))).Take(6).ToList();
-                var table = new Grid { ColumnSpacing = 18, RowSpacing = 6 };
-                foreach (var _ in shown) table.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                for (var c = 0; c < shown.Count; c++) { var h = Ui.Muted(shown[c].Label, 12); Grid.SetColumn(h, c); table.Children.Add(h); }
-                for (var r = 0; r < rows.Count; r++)
-                {
-                    table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                    for (var c = 0; c < shown.Count; c++)
-                    {
-                        var key = $"{child.Name}.{shown[c].Name}";
-                        var cellLabels = labels.TryGetValue(key, out var l) ? new Labels { [shown[c].Name] = l } : null;
-                        var cell = Ui.Body(FieldText.Text(shown[c], rows[r]?[shown[c].Name], cellLabels));
-                        cell.MaxWidth = 320;
-                        Grid.SetRow(cell, r + 1);
-                        Grid.SetColumn(cell, c);
-                        table.Children.Add(cell);
-                    }
-                }
-                table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                page.Children.Add(Ui.Card(Ui.Stack(10, Ui.Section(child.Label), new ScrollViewer { Content = table, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled })));
-            }
+                if (record[child.Name] is JsonArray { Count: > 0 } rows) main.Children.Add(Ui.Group(child.Label, Ui.Card(ChildTable(child, rows, labels))));
+            if (screen.History.Count > 0) main.Children.Add(HistorySection(screen.History, refresh));
 
+            var aside = Ui.Stack(24, Attachments(resource, id, screen.Files, refresh));
             foreach (var rel in screen.Related.Where(r => r.Total > 0))
-            {
-                var card = Ui.Stack(6, Ui.Section($"{rel.Label} ({rel.Total})"));
-                foreach (var r in rel.Rows)
-                {
-                    var link = new HyperlinkButton { Content = r.Title };
-                    link.Click += (_, _) => state.Push(new Route.Record(rel.Resource, r.Id));
-                    card.Children.Add(link);
-                }
-                page.Children.Add(Ui.Card(card));
-            }
+                aside.Children.Add(Ui.Group($"{rel.Label} ({rel.Total})", Ui.Rows(rel.Rows.Select(r => Ui.LinkRow(null, r.Title, null, () => state.Push(new Route.Record(rel.Resource, r.Id)))))));
 
-            var files = Ui.Stack(6, Ui.Row(8, Ui.Section(L("Attachments")), Ui.Button("+", async () =>
-            {
-                foreach (var f in await Files.PickAsync())
-                    await state.Api.UploadAsync<JsonNode>("/files/upload", [f], "file", new Dictionary<string, string> { ["ref_type"] = resource, ["ref_id"] = id.ToString() });
-                await refresh();
-            }, compact: true)));
-            foreach (var f in screen.Files)
-            {
-                var link = new HyperlinkButton { Content = $"📎 {f.Name} · {Fmt.Bytes(f.Size)}" };
-                link.Click += (_, _) => state.Push(new Route.File(f.Id, f.Name));
-                files.Children.Add(link);
-            }
-            if (screen.Files.Count == 0) files.Children.Add(Ui.Muted(L("Drop receipts or documents here to keep them with this record.")));
-            page.Children.Add(Ui.Card(files));
-
-            if (screen.History.Count > 0) page.Children.Add(Ui.Card(HistorySection(screen.History, refresh)));
-            return Ui.Page(page);
+            page.Children.Add(Ui.Aside(main, aside));
+            return Ui.Page(page, 1300);
         });
+    }
+
+    private static StackPanel Figure(FieldDef f, JsonObject record, bool big)
+    {
+        var value = Ui.Number(Fmt.Amount(record[f.Name].Num()), big ? "TitleLargeTextBlockStyle" : "TitleTextBlockStyle");
+        value.HorizontalAlignment = HorizontalAlignment.Left;
+        return Ui.Stack(2, Ui.TermLabel(f.Label, f.Term), value);
+    }
+
+    private static FrameworkElement Value(ResourceSchema res, FieldDef f, JsonObject record, Labels labels)
+    {
+        var value = record[f.Name];
+        if (f.Name == res.StatusField && f.Option(value) is { } o) return Ui.Badge(o.Label, o.Tone);
+        var text = FieldText.Text(f, value, labels);
+        if (f.Type == "ref" && f.Ref is { } target && value.Int() is { } id) return Ui.Link(text, () => AppState.Current.Push(new Route.Record(target, id)));
+        var body = Ui.Body(text);
+        body.IsTextSelectionEnabled = true;
+        return body;
+    }
+
+    /// <summary>The next step in the workflow as the one filled button; everything rarer under “…”.</summary>
+    private UIElement[] Commands(ResourceSchema res, int id, RecordScreen screen)
+    {
+        var state = AppState.Current;
+        var commands = new List<UIElement>();
+        if (screen.CanEdit && !res.ReadOnly) commands.Add(Ui.Command(L("Edit"), "FilePen", () => state.Push(new Route.Form(res.Name, id))));
+        if (screen.Pdf is { } pdf) commands.Add(Ui.Command("PDF", "FileText", async () => await Files.OpenAsync(await state.Api.DownloadAsync(pdf))));
+
+        var actions = screen.Actions.Select(res.Action).OfType<ActionDef>().ToList();
+        var next = actions.FirstOrDefault(a => a.Variant != "destructive");
+        if (next is not null) commands.Add(Ui.Button(next.Label, () => RunAsync(res, id, next), primary: true, icon: next.Icon));
+
+        var more = new List<MenuFlyoutItemBase>();
+        more.AddRange(actions.Where(a => a != next).Select(a => Ui.MenuItem(a.Label, () => RunAsync(res, id, a), a.Icon)));
+        more.Add(Ui.MenuItem(L("Ask Batzi about this"), async () =>
+        {
+            state.Push(new Route.Batzi());
+            await state.Batzi.SendAsync(L("About {label} {title}: ", ("label", res.Label), ("title", screen.Title)));
+        }, "Sparkles"));
+        if (screen.CanDelete)
+        {
+            more.Add(new MenuFlyoutSeparator());
+            more.Add(Ui.MenuItem(res.SoftDelete ? L("Archive") : L("Delete"), async () =>
+            {
+                var dialog = Ui.Dialog(XamlRoot, res.SoftDelete ? L("Archive this record?") : L("Delete this record?"), null, res.SoftDelete ? L("Archive") : L("Delete"));
+                dialog.DefaultButton = ContentDialogButton.Close;
+                if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+                await state.Api.SendAsync<JsonNode>("DELETE", $"/{res.Name}/{id}");
+                state.Toast(res.SoftDelete ? L("Archived") : L("Deleted"));
+                state.Pop();
+            }, "Trash2"));
+        }
+        commands.Add(Ui.MoreButton(more));
+        return [.. commands];
+    }
+
+    /// <summary>A workflow step on a record (issue, record payment, book…), with confirmation or inputs.</summary>
+    private async Task RunAsync(ResourceSchema res, int id, ActionDef action)
+    {
+        var state = AppState.Current;
+        var input = new JsonObject();
+        if (action.Input is { Count: > 0 })
+        {
+            var values = new Dictionary<string, JsonNode?>();
+            foreach (var f in action.Input) values[f.Name] = f.Default?.DeepClone() ?? (f.Type == "date" ? JsonValue.Create(Fmt.Today()) : null);
+            var form = Ui.Stack(12, Ui.Muted(action.Description));
+            foreach (var f in action.Input) form.Children.Add(FieldEditor.Create(f, values.GetValueOrDefault(f.Name), v => values[f.Name] = v));
+            form.MinWidth = 360;
+            if (await Ui.Dialog(XamlRoot, action.Label, new ScrollViewer { Content = form }, action.Label).ShowAsync() != ContentDialogResult.Primary) return;
+            foreach (var (k, v) in values) input[k] = v?.DeepClone();
+        }
+        else if (action.Confirm is { } confirm)
+        {
+            if (await Ui.Dialog(XamlRoot, confirm, action.Description, action.Label).ShowAsync() != ContentDialogResult.Primary) return;
+        }
+        var r = await state.Api.SendAsync<ActionResponse>("POST", $"/{res.Name}/{id}/{action.Name}", input);
+        if (r.Message is { } m) state.Toast(m);
+        if (r.Redirect is { } to) state.Push(new Route.Record(to.Resource, to.Id)); else state.Touch();
+    }
+
+    private static UIElement ChildTable(ChildDef child, JsonArray rows, Labels labels)
+    {
+        var shown = child.Fields.Where(f => f.Hidden != true && f.Type != "json" && f.Name is not ("id" or "sort") && rows.Any(r => !FieldText.IsEmpty(r?[f.Name]))).Take(6).ToList();
+        // The longest texts get the room that is left.
+        var grow = shown.FirstOrDefault(f => f.Type == "text") ?? shown.FirstOrDefault(f => f.Type == "string");
+        static bool Numeric(FieldDef f) => f.Type is "money" or "decimal" or "percent";
+
+        var columns = shown.Select(f => ((FrameworkElement)(Numeric(f) ? Ui.Number(f.Label, "BzCaptionTextStyle") : Ui.Caption(f.Label)), f == grow)).ToList();
+        return Ui.Table(columns, rows.Select(row => (IReadOnlyList<FrameworkElement>)shown.Select(f =>
+        {
+            var known = labels.TryGetValue($"{child.Name}.{f.Name}", out var l) ? new Labels { [f.Name] = l } : null;
+            var text = FieldText.Text(f, row?[f.Name], known);
+            if (Numeric(f)) return Ui.Number(text);
+            var cell = Ui.Body(text);
+            cell.MaxWidth = 360;
+            cell.HorizontalAlignment = HorizontalAlignment.Left;
+            return cell;
+        }).ToList<FrameworkElement>()));
+    }
+
+    private static StackPanel Attachments(string resource, int id, List<Attachment> files, Func<Task> refresh)
+    {
+        var state = AppState.Current;
+        var add = Ui.Command(L("Attach files"), "Paperclip", async () =>
+        {
+            foreach (var f in await Files.PickAsync())
+                await state.Api.UploadAsync<JsonNode>("/files/upload", [f], "file", new Dictionary<string, string> { ["ref_type"] = resource, ["ref_id"] = id.ToString() });
+            await refresh();
+        });
+        return Ui.Group(L("Attachments"), files.Count == 0
+            ? Ui.Card(Ui.Muted(L("Drop receipts or documents here to keep them with this record.")))
+            : Ui.Rows(files.Select(f => Ui.LinkRow("FileText", f.Name, Fmt.Bytes(f.Size), () => state.Push(new Route.File(f.Id, f.Name))))), add);
     }
 
     /// <summary>A record's history in words: who (a person or software), from where, before → after, and undo.</summary>
     private static StackPanel HistorySection(List<HistoryEntry> entries, Func<Task> refresh)
     {
-        var state = AppState.Current;
-        var history = Ui.Stack(14, Ui.Section(L("History")));
-        foreach (var h in entries)
+        static string Join(params string?[] parts) => string.Join(" · ", parts.Where(s => !string.IsNullOrEmpty(s)));
+        return Ui.Group(L("History"), Ui.Rows(entries.Select(h =>
         {
-            var who = new FontIcon { Glyph = h.Automated ? "\uE99A" : "\uE77B", FontSize = 14, Foreground = Ui.Brush(h.Automated ? "BzPrimaryBrush" : "BzMutedForegroundBrush") };
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(who, h.Automated ? L("Software") : L("Person"));
-            var body = Ui.Stack(3, Ui.Strong(string.Join(" · ", new[] { h.Title ?? h.Summary ?? h.Action, h.Actor?.Name ?? h.ActorName, h.Actor?.SourceLabel }.Where(s => !string.IsNullOrEmpty(s)))));
-            body.Children.Add(Ui.Muted(string.Join(" · ", new[] { h.When ?? Fmt.DateTime(h.At), h.Device }.Where(s => !string.IsNullOrEmpty(s))), 12));
-            foreach (var p in h.Provenance ?? []) body.Children.Add(Ui.Muted(p.Detail is null ? p.Label : $"{p.Label}: {p.Detail}", 12));
-            if (h.Undo?.UndoneBy is { } undoneBy) body.Children.Add(Ui.Muted(L("Undone in entry #{id}", ("id", undoneBy)), 12));
-            foreach (var c in (h.Changes ?? []).Take(6))
+            var who = Ui.Glyph(h.Automated ? "\uE99A" : "\uE77B", 16, h.Automated ? "BzPrimaryIconStyle" : "BzSecondaryIconStyle");
+            AutomationProperties.SetName(who, h.Automated ? L("Software") : L("Person"));
+            var body = Ui.Stack(2, Ui.Strong(Join(h.Title ?? h.Summary ?? h.Action, h.Actor?.Name ?? h.ActorName, h.Actor?.SourceLabel)));
+            body.Children.Add(Ui.Caption(Join(h.When ?? Fmt.DateTime(h.At), h.Device)));
+            foreach (var p in h.Provenance ?? []) body.Children.Add(Ui.Caption(p.Detail is null ? p.Label : $"{p.Label}: {p.Detail}"));
+            if (h.Undo?.UndoneBy is { } undoneBy) body.Children.Add(Ui.Caption(L("Undone in entry #{id}", ("id", undoneBy))));
+            var changes = h.Changes ?? [];
+            foreach (var c in changes.Take(6))
             {
                 var line = c.Kind switch { "added" => $"+ {c.To}", "removed" => $"− {c.From}", _ => $"{c.From ?? "–"} → {c.To ?? "–"}" };
-                var text = Ui.Body($"{c.Label}: {line}", 12);
-                if (c.Kind == "removed") text.Foreground = Ui.Brush("BzDestructiveBrush");
-                body.Children.Add(text);
+                body.Children.Add(Ui.Text($"{c.Label}: {line}", c.Kind == "removed" ? "BzDangerCaptionTextStyle" : "CaptionTextBlockStyle"));
             }
-            if ((h.Changes?.Count ?? 0) > 6) body.Children.Add(Ui.Muted(L("Show all {n} changes", ("n", h.Changes!.Count)), 12));
-            if (h.Undo?.Possible == true)
-            {
-                Button? undo = null;
-                undo = Ui.Button(L("Undo"), async () =>
-                {
-                    var dialog = new ContentDialog
-                    {
-                        Title = L("Undo this change?"),
-                        Content = L("Puts the record back the way it was before this change (or removes what it created, or brings back what it deleted). Booked, issued or paid records are never rewritten."),
-                        PrimaryButtonText = L("Undo"),
-                        CloseButtonText = L("Cancel"),
-                        DefaultButton = ContentDialogButton.Primary,
-                        XamlRoot = undo!.XamlRoot,
-                    };
-                    if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-                    try
-                    {
-                        await state.Api.SendAsync<ActionResponse>("POST", $"/audit_log/{h.Id}/undo");
-                        state.Toast(L("Change undone."));
-                        state.Touch();
-                        await refresh();
-                    }
-                    catch (ApiException e) { state.Toast(e.Message, "danger"); }
-                }, compact: true);
-                undo.HorizontalAlignment = HorizontalAlignment.Left;
-                body.Children.Add(undo);
-            }
-            var row = new Grid { ColumnSpacing = 10 };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.Children.Add(who);
-            Grid.SetColumn(body, 1);
-            row.Children.Add(body);
-            history.Children.Add(row);
-        }
-        return history;
+            if (changes.Count > 6) body.Children.Add(Ui.Caption(L("Show all {n} changes", ("n", changes.Count))));
+            if (h.Undo?.Possible == true) body.Children.Add(UndoButton(h, refresh));
+            var row = Ui.Line(1, 14, who, body);
+            who.VerticalAlignment = VerticalAlignment.Top;
+            who.Margin = new Thickness(0, 2, 0, 0);
+            return Ui.PlainRow(row);
+        })));
     }
 
-    /// <summary>A workflow step on a record (issue, record payment, book…), with confirmation or inputs.</summary>
-    private Button ActionButton(ResourceSchema res, int id, ActionDef action, bool primary, Func<Task> refresh)
+    private static Button UndoButton(HistoryEntry h, Func<Task> refresh)
     {
         var state = AppState.Current;
-        return Ui.Button(action.Label, async () =>
+        Button? undo = null;
+        undo = Ui.Button(L("Undo"), async () =>
         {
-            var input = new JsonObject();
-            if (action.Input is { Count: > 0 })
-            {
-                var values = new Dictionary<string, JsonNode?>();
-                foreach (var f in action.Input) values[f.Name] = f.Default?.DeepClone() ?? (f.Type == "date" ? JsonValue.Create(Fmt.Today()) : null);
-                var form = Ui.Stack(10, Ui.Muted(action.Description));
-                foreach (var f in action.Input) form.Children.Add(FieldEditor.Create(f, values.GetValueOrDefault(f.Name), v => values[f.Name] = v));
-                var dialog = new ContentDialog { Title = action.Label, Content = new ScrollViewer { Content = form }, PrimaryButtonText = action.Label, CloseButtonText = L("Cancel"), XamlRoot = XamlRoot };
-                if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-                foreach (var (k, v) in values) input[k] = v?.DeepClone();
-            }
-            else if (action.Confirm is { } confirm)
-            {
-                var dialog = new ContentDialog { Title = confirm, Content = action.Description, PrimaryButtonText = action.Label, CloseButtonText = L("Cancel"), XamlRoot = XamlRoot };
-                if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
-            }
-            var r = await state.Api.SendAsync<ActionResponse>("POST", $"/{res.Name}/{id}/{action.Name}", input);
-            if (r.Message is { } m) state.Toast(m);
-            if (r.Redirect is { } to) state.Push(new Route.Record(to.Resource, to.Id)); else state.Touch();
-        }, prominent: primary && action.Variant != "destructive", icon: action.Icon);
+            var dialog = Ui.Dialog(undo!.XamlRoot, L("Undo this change?"),
+                L("Puts the record back the way it was before this change (or removes what it created, or brings back what it deleted). Booked, issued or paid records are never rewritten."), L("Yes"), L("No")); // Not Undo and Cancel: French and Italian have one word for both.
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            await state.Api.SendAsync<ActionResponse>("POST", $"/audit_log/{h.Id}/undo");
+            state.Toast(L("Change undone."));
+            state.Touch();
+            await refresh();
+        }, icon: "Undo2");
+        undo.Margin = new Thickness(0, 6, 0, 4);
+        return undo;
     }
 }
 
@@ -364,9 +448,9 @@ public sealed class RecordFormView : UserControl
 {
     private readonly JsonObject _values = [];
     private Labels _labels = [];
-    private readonly StackPanel _page = new() { Spacing = 16 };
-    private readonly StackPanel _totals = new() { Spacing = 4 };
-    private readonly TextBlock _message = Ui.Body("");
+    private readonly StackPanel _page = new() { Spacing = 24 };
+    private readonly StackPanel _totals = new() { Spacing = 8, Width = 320 };
+    private readonly InfoBar _message = Ui.ErrorBar();
     private CancellationTokenSource? _recalc;
 
     public RecordFormView(string resource, int? id, JsonObject? prefill)
@@ -374,7 +458,6 @@ public sealed class RecordFormView : UserControl
         var state = AppState.Current;
         var res = state.Bootstrap?.Resource(resource);
         if (res is null) { Content = Ui.Empty(L("This module is not available to your role.")); return; }
-        _message.Foreground = Ui.Brush("BzDestructiveBrush");
         Content = Ui.Load(async () =>
         {
             if (id is { } existing)
@@ -390,7 +473,7 @@ public sealed class RecordFormView : UserControl
         {
             foreach (var (k, v) in values) _values[k] = v?.DeepClone();
             Build(res, id);
-            return Ui.Page(_page);
+            return Ui.Page(_page, 1000);
         });
     }
 
@@ -404,6 +487,7 @@ public sealed class RecordFormView : UserControl
             var payload = new JsonObject();
             foreach (var f in editable) if (_values.ContainsKey(f.Name)) payload[f.Name] = _values[f.Name]?.DeepClone();
             foreach (var c in res.Children ?? []) if (_values.ContainsKey(c.Name)) payload[c.Name] = _values[c.Name]?.DeepClone();
+            _message.Fail(null);
             try
             {
                 var saved = id is { } existing
@@ -413,20 +497,24 @@ public sealed class RecordFormView : UserControl
                 state.Pop();
                 if (id is null && saved["id"].Int() is { } newId) state.Push(new Route.Record(res.Name, newId));
             }
-            catch (ApiException e) { _message.Text = e.Message + (e.Fields.Count > 0 ? "\n" + string.Join("\n", e.Fields.Select(kv => $"{kv.Key}: {kv.Value}")) : ""); }
-        }, prominent: true);
+            catch (ApiException e)
+            {
+                _message.Fail(e.Message + (e.Fields.Count > 0 ? "\n" + string.Join("\n", e.Fields.Select(kv => $"{kv.Key}: {kv.Value}")) : ""));
+                _message.StartBringIntoView();
+            }
+        }, primary: true);
         var title = id is null ? L("New {label}", ("label", res.Label)) : L("Edit {label}", ("label", res.Label));
-        _page.Children.Add(Ui.Row(16, Ui.H1(title), save));
+        _page.Children.Add(Ui.Header(title, null, save));
         _page.Children.Add(_message);
         foreach (var (section, fields) in FieldText.Sections(editable))
-        {
-            var card = Ui.Stack(10);
-            if (section is not null) card.Children.Add(Ui.Section(section));
-            foreach (var f in fields) card.Children.Add(FieldEditor.Create(f, _values[f.Name], v => { _values[f.Name] = v; Changed(res); }, _labels.GetValueOrDefault(f.Name)));
-            _page.Children.Add(Ui.Card(card));
-        }
+            _page.Children.Add(Ui.Group(section, Ui.Card(FieldEditor.Form(fields, f => _values[f.Name], (f, v) => { _values[f.Name] = v; Changed(res); }, _labels))));
         foreach (var child in res.Children ?? []) _page.Children.Add(Children(res, child));
-        if (res.IsDocument) _page.Children.Add(Ui.Card(_totals));
+        if (res.IsDocument)
+        {
+            var card = Ui.Card(_totals);
+            card.HorizontalAlignment = HorizontalAlignment.Right;
+            _page.Children.Add(card);
+        }
         Changed(res);
     }
 
@@ -452,17 +540,12 @@ public sealed class RecordFormView : UserControl
             {
                 _totals.Children.Clear();
                 _totals.Children.Add(Ui.Section(L("Totals")));
-                void Line(string label, string value, bool bold = false)
-                {
-                    var g = new Grid();
-                    g.Children.Add(bold ? Ui.Strong(label) : Ui.Body(label));
-                    g.Children.Add(Ui.Number(value, bold ? 16 : 14, bold));
-                    _totals.Children.Add(g);
-                }
+                void Line(string label, string value) => _totals.Children.Add(Ui.Line(0, 16, Ui.Muted(label), Ui.Number(value)));
                 Line(L("Net"), Fmt.Amount(t.TotalNet));
                 foreach (var v in t.Vat) Line(L("VAT {rate}%", ("rate", Fmt.Number(v.Rate))), Fmt.Amount(v.Vat));
                 if (t.Rounding != 0) Line(L("Rounding"), Fmt.Amount(t.Rounding));
-                Line(L("Total"), Fmt.Money(t.Total, _values["currency_code"].Str() ?? "CHF"), true);
+                _totals.Children.Add(Ui.Divider());
+                _totals.Children.Add(Ui.Line(0, 16, Ui.Strong(L("Total")), Ui.Number(Fmt.Money(t.Total, _values["currency_code"].Str() ?? "CHF"), "SubtitleTextBlockStyle")));
             });
         });
     }
@@ -470,27 +553,23 @@ public sealed class RecordFormView : UserControl
     /// <summary>Positions and other child rows: add, edit, remove.</summary>
     private UIElement Children(ResourceSchema res, ChildDef child)
     {
-        var rowsPanel = Ui.Stack(8);
+        var list = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
         var editable = child.Fields.Where(f => f.IsEditable && f.Name is not ("id" or "sort")).ToList();
         var typeField = child.Fields.FirstOrDefault(f => f.Name == "type" && f.Type == "enum");
         var purchase = res.Name is "purchase_orders" or "bills";
         JsonArray Rows() => _values[child.Name] as JsonArray ?? (JsonArray)(_values[child.Name] = new JsonArray());
 
-        void Render()
+        UIElement Row(JsonObject row, int index)
         {
-            rowsPanel.Children.Clear();
-            var rows = Rows();
-            for (var i = 0; i < rows.Count; i++)
-            {
-                var index = i;
-                var row = rows[i] as JsonObject ?? [];
-                var main = (row["text"] ?? row["description"] ?? row["name"]).Str() ?? row["type"].Str() ?? $"#{i + 1}";
-                var detail = row["quantity"].Num() is { } q && row["unit_price"].Num() is { } p ? $"{Fmt.Number(q)} × {Fmt.Amount(p)}" : row["amount"].Num() is { } a ? Fmt.Amount(a) : "";
-                var edit = Ui.Button(main.Split('\n')[0], () => EditRow(index), compact: true);
-                var remove = Ui.Button("✕", () => { Rows().RemoveAt(index); Render(); Changed(res); }, compact: true);
-                rowsPanel.Children.Add(Ui.Row(10, edit, Ui.Muted(detail), remove));
-            }
+            var main = ((row["text"] ?? row["description"] ?? row["name"]).Str() ?? row["type"].Str() ?? $"#{index + 1}").Split('\n')[0];
+            var detail = row["quantity"].Num() is { } q && row["unit_price"].Num() is { } p ? $"{Fmt.Number(q)} × {Fmt.Amount(p)}" : row["amount"].Num() is { } a ? Fmt.Amount(a) : "";
+            var edit = Ui.RowButton(Ui.Line(0, 12, Ui.Body(main), Ui.Number(detail, "BzSecondaryTextStyle")), $"{main} {detail}".Trim(), () => EditRow(index));
+            var remove = Ui.IconButton("\uE711", $"{L("Remove")}: {main}", 14);
+            remove.Click += (_, _) => { Rows().RemoveAt(index); Render(); Changed(res); };
+            return Ui.Line(0, 4, edit, remove);
         }
+
+        void Render() => list.Content = Rows().Count == 0 ? null : Ui.Rows(Rows().Select((r, i) => Row(r as JsonObject ?? [], i)));
 
         void Add(string? type)
         {
@@ -506,7 +585,7 @@ public sealed class RecordFormView : UserControl
         async void EditRow(int index)
         {
             if (Rows()[index] is not JsonObject row) return;
-            var form = Ui.Stack(10);
+            var form = Ui.Stack(12);
             foreach (var f in editable)
             {
                 var labelKey = $"{child.Name}.{f.Name}";
@@ -528,41 +607,64 @@ public sealed class RecordFormView : UserControl
                     }
                 }, _labels.GetValueOrDefault(labelKey)));
             }
-            var dialog = new ContentDialog { Title = child.Label, Content = new ScrollViewer { Content = form, MaxHeight = 560 }, PrimaryButtonText = L("Done"), XamlRoot = XamlRoot };
-            await dialog.ShowAsync();
+            form.MinWidth = 360;
+            // Every edit is already in the row, so there is nothing to cancel.
+            await Ui.Dialog(XamlRoot, child.Label, new ScrollViewer { Content = form, MaxHeight = 560 }, L("Done"), close: "").ShowAsync();
             Render();
             Changed(res);
         }
 
-        var add = new DropDownButton { Content = L("Add {label}", ("label", child.Label)) };
-        var menu = new MenuFlyout();
+        var label = L("Add {label}", ("label", child.Label));
+        FrameworkElement add;
         if (typeField?.Options is { } options)
         {
-            foreach (var o in options) { var item = new MenuFlyoutItem { Text = o.Label }; item.Click += (_, _) => Add(o.Value); menu.Items.Add(item); }
+            var menu = new MenuFlyout();
+            foreach (var o in options) menu.Items.Add(Ui.MenuItem(o.Label, () => Add(o.Value)));
+            add = new DropDownButton { Content = label, Flyout = menu };
         }
-        else { var item = new MenuFlyoutItem { Text = child.Label }; item.Click += (_, _) => Add(null); menu.Items.Add(item); }
-        add.Flyout = menu;
+        else add = Ui.Command(label, "Plus", () => Add(null));
         Render();
-        return Ui.Card(Ui.Stack(10, Ui.Section(child.Label), rowsPanel, add));
+        return Ui.Group(child.Label, list, add);
     }
 }
 
-/// <summary>The right WinUI control for a field type, bound to a JSON value. Plain fields, no neumorphism.</summary>
+/// <summary>The right WinUI control for a field type, bound to a JSON value.</summary>
 public static class FieldEditor
 {
-    public static UIElement Create(FieldDef f, JsonNode? value, Action<JsonNode?> onChange, Dictionary<string, string>? labels = null)
+    /// <summary>A section's fields in columns; long texts take a row of their own.</summary>
+    public static StackPanel Form(IEnumerable<FieldDef> fields, Func<FieldDef, JsonNode?> value, Action<FieldDef, JsonNode?> onChange, Labels? labels = null)
     {
-        var header = f.Label + (f.Required == true ? " *" : "");
-        UIElement control;
+        var form = Ui.Stack(16);
+        ColumnsPanel? columns = null;
+        foreach (var f in fields)
+        {
+            var editor = Create(f, value(f), v => onChange(f, v), labels?.GetValueOrDefault(f.Name));
+            if (f.Type == "text") { form.Children.Add(editor); columns = null; continue; }
+            if (columns is null)
+            {
+                columns = Ui.Columns([], minColumn: 260, maxColumns: 3, fill: false);
+                columns.Spacing = 16;
+                form.Children.Add(columns);
+            }
+            columns.Children.Add(editor);
+        }
+        return form;
+    }
+
+    public static FrameworkElement Create(FieldDef f, JsonNode? value, Action<JsonNode?> onChange, Dictionary<string, string>? labels = null)
+    {
+        var label = f.Label + (f.Required == true ? " *" : "");
+        var name = label;
+        FrameworkElement control;
         switch (f.Type)
         {
             case "boolean":
-                var toggle = new ToggleSwitch { Header = header, IsOn = value.Bool() == true };
+                var toggle = new ToggleSwitch { IsOn = value.Bool() == true, OnContent = L("Yes"), OffContent = L("No") };
                 toggle.Toggled += (_, _) => onChange(toggle.IsOn);
                 control = toggle;
                 break;
             case "enum":
-                var combo = new ComboBox { Header = header, MinWidth = 240 };
+                var combo = new ComboBox();
                 if (f.Required != true) combo.Items.Add(new ComboBoxItem { Content = "—", Tag = null });
                 foreach (var o in f.Options ?? []) combo.Items.Add(new ComboBoxItem { Content = o.Label, Tag = o.Value });
                 combo.SelectedItem = combo.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string?)i.Tag == value.Str());
@@ -571,7 +673,7 @@ public static class FieldEditor
                 break;
             case "date":
             case "datetime":
-                var date = new CalendarDatePicker { Header = header, DateFormat = "{day.integer(2)}.{month.integer(2)}.{year.full}" };
+                var date = new CalendarDatePicker { DateFormat = "{day.integer(2)}.{month.integer(2)}.{year.full}" };
                 if (Fmt.ParseDate(value.Str()) is { } d) date.Date = new DateTimeOffset(d.ToDateTime(TimeOnly.MinValue));
                 date.DateChanged += (_, e) => onChange(e.NewDate is { } nd ? JsonValue.Create(nd.ToString("yyyy-MM-dd")) : null);
                 control = date;
@@ -580,72 +682,81 @@ public static class FieldEditor
             case "decimal":
             case "money":
             case "percent":
-                var number = new NumberBox { Header = header, Value = value.Num() ?? double.NaN, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Hidden, MinWidth = 200 };
+                var number = new NumberBox { Value = value.Num() ?? double.NaN, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Hidden };
                 number.ValueChanged += (_, e) => onChange(double.IsNaN(e.NewValue) ? null : JsonValue.Create(e.NewValue));
                 control = number;
                 break;
             case "ref":
-                var current = value.Str() is { } id ? labels?.GetValueOrDefault(id) ?? $"#{id}" : L("Choose…");
-                var pick = new Button { Content = current, MinWidth = 240, HorizontalContentAlignment = HorizontalAlignment.Left };
-                pick.Click += async (_, _) =>
+                var current = new TextBlock { Text = value.Str() is { } id ? labels?.GetValueOrDefault(id) ?? $"#{id}" : L("Choose…"), TextTrimming = TextTrimming.CharacterEllipsis };
+                var pick = new Button { Content = Ui.Line(0, 8, current, Ui.Glyph("\uE70D", 12, "BzSecondaryIconStyle")), HorizontalContentAlignment = HorizontalAlignment.Stretch };
+                pick.Click += (_, _) => RefPicker.Show(pick, f.Ref ?? "", f.RefFilter, f.Required != true, chosen =>
                 {
-                    var chosen = await RefPicker.ShowAsync(pick.XamlRoot, f.Ref ?? "", f.RefFilter, f.Required != true);
-                    if (chosen is null) return;
-                    pick.Content = chosen.Value.Option?.Label ?? L("Choose…");
-                    onChange(chosen.Value.Option is { } o ? JsonValue.Create(o.Id) : null);
-                };
-                control = Ui.Stack(4, Ui.Muted(header), pick);
+                    current.Text = chosen?.Label ?? L("Choose…");
+                    AutomationProperties.SetName(pick, $"{label}: {current.Text}");
+                    onChange(chosen is null ? null : JsonValue.Create(chosen.Id));
+                });
+                name = $"{label}: {current.Text}";
+                control = pick;
                 break;
             case "json":
                 return new StackPanel();
             default:
-                var text = new TextBox { Header = header, Text = value.Display(), PlaceholderText = f.Placeholder ?? "", AcceptsReturn = f.Type == "text", TextWrapping = f.Type == "text" ? TextWrapping.Wrap : TextWrapping.NoWrap, MinHeight = f.Type == "text" ? 80 : 0 };
+                var text = new TextBox { Text = value.Display(), PlaceholderText = f.Placeholder ?? "", AcceptsReturn = f.Type == "text", TextWrapping = f.Type == "text" ? TextWrapping.Wrap : TextWrapping.NoWrap, MinHeight = f.Type == "text" ? 80 : 32 };
                 text.TextChanged += (_, _) => onChange(text.Text.Length == 0 ? null : JsonValue.Create(text.Text));
                 control = text;
                 break;
         }
-        var stack = Ui.Stack(4, control);
-        if (AppState.Current.Bootstrap?.Explain(f.Term) is not null) stack.Children.Insert(0, Ui.TermLabel("", f.Term));
-        if (f.Description is { } desc && f.Type != "boolean") stack.Children.Add(Ui.Muted(desc, 12));
+        control.HorizontalAlignment = HorizontalAlignment.Stretch;
+        // The label stands above the control instead of in its Header, so that its explanation can be opened.
+        AutomationProperties.SetName(control, name);
+        var stack = Ui.Stack(4, Ui.TermLabel(label, f.Term, "BodyTextBlockStyle"), control);
+        if (f.Description is { } desc)
+        {
+            AutomationProperties.SetHelpText(control, desc);
+            if (f.Type != "boolean") stack.Children.Add(Ui.Caption(desc));
+        }
         return stack;
     }
 }
 
-/// <summary>Picks a referenced record (contact, account, VAT code…).</summary>
+/// <summary>Picks a referenced record (contact, account, VAT code…) in a flyout under its field: it also works inside a dialog.</summary>
 public static class RefPicker
 {
-    /// <summary>Returns null when cancelled; Option is null for “None”.</summary>
-    public static async Task<(RefOption? Option, bool _)?> ShowAsync(XamlRoot root, string resource, Dictionary<string, JsonNode?>? filter, bool allowsNone)
+    /// <summary><paramref name="chosen"/> gets null for “None”; it is not called when the flyout is just closed.</summary>
+    public static void Show(FrameworkElement anchor, string resource, Dictionary<string, JsonNode?>? filter, bool allowsNone, Action<RefOption?> chosen)
     {
         var state = AppState.Current;
         var search = new AutoSuggestBox { PlaceholderText = L("Search"), QueryIcon = new SymbolIcon(Symbol.Find) };
-        var list = new ListView { Height = 360, SelectionMode = ListViewSelectionMode.Single };
+        AutomationProperties.SetName(search, $"{L("Search")}: {state.Bootstrap?.Resource(resource)?.LabelPlural ?? resource}");
+        var list = Ui.Stack(0);
+        list.XYFocusKeyboardNavigation = XYFocusKeyboardNavigationMode.Enabled;
+        var content = Ui.Stack(8, search, new ScrollViewer { Content = list, MaxHeight = 320 });
+        content.Width = Math.Clamp(anchor.ActualWidth, 320, 420);
+        var flyout = new Flyout { Content = content, Placement = FlyoutPlacementMode.BottomEdgeAlignedLeft };
+        var latest = 0;
+
+        Button Option(string text, RefOption? value) => Ui.RowButton(Ui.Body(text), text, () => { flyout.Hide(); chosen(value); });
+
         async Task Load(string q)
         {
+            var request = ++latest;
             var query = new Dictionary<string, string?> { ["q"] = q };
             foreach (var (k, v) in filter ?? []) query[k] = v.Str();
             try
             {
                 var options = await state.Api.GetAsync<List<RefOption>>($"/app/options/{resource}", query);
-                list.ItemsSource = options.Select(o => new ListViewItem { Content = o.Label, Tag = o }).ToList();
+                if (request != latest) return;
+                list.Children.Clear();
+                if (allowsNone && q.Length == 0) list.Children.Add(Option(L("None"), null));
+                foreach (var o in options) list.Children.Add(Option(o.Label, o));
+                if (list.Children.Count == 0) list.Children.Add(Ui.PlainRow(Ui.Muted(L("Nothing found"))));
             }
             catch (ApiException e) { state.Report(e); }
         }
-        search.TextChanged += async (s, e) => { if (e.Reason == AutoSuggestionBoxTextChangeReason.UserInput) await Load(search.Text); };
-        await Load("");
-        var dialog = new ContentDialog
-        {
-            Title = state.Bootstrap?.Resource(resource)?.LabelPlural ?? resource,
-            Content = Ui.Stack(10, search, list),
-            PrimaryButtonText = L("Choose…"),
-            SecondaryButtonText = allowsNone ? L("None") : "",
-            CloseButtonText = L("Cancel"),
-            XamlRoot = root,
-        };
-        list.DoubleTapped += (_, _) => dialog.Hide();
-        var result = await dialog.ShowAsync();
-        if (result == ContentDialogResult.Secondary) return (null, true);
-        if ((list.SelectedItem as ListViewItem)?.Tag is RefOption chosen) return (chosen, true);
-        return null;
+
+        search.TextChanged += async (_, e) => { if (e.Reason == AutoSuggestionBoxTextChangeReason.UserInput) await Load(search.Text); };
+        flyout.Opened += (_, _) => search.Focus(FocusState.Programmatic);
+        flyout.ShowAt(anchor);
+        _ = Load("");
     }
 }

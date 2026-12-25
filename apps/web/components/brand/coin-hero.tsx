@@ -24,11 +24,11 @@ export function CoinHero({ suite, sweet }: { suite: string; sweet: string }) {
     <div className="flex flex-col items-center">
       <Coin onLanded={landed} />
       <h1 lang="en" className="coin-tagline font-display mt-14 text-5xl leading-[1.05] font-bold tracking-tight sm:text-7xl" data-phase={phase} aria-label={sweet}>
-        <span className="coin-tagline-suite text-muted-foreground" aria-hidden>
+        <span className="coin-tagline-suite text-muted-foreground text-[0.8em] whitespace-nowrap sm:text-[1em]" aria-hidden>
           {suite}
           <span className="coin-tagline-strike" />
         </span>
-        <span className="coin-tagline-sweet text-metal pb-1" aria-hidden>
+        <span className="coin-tagline-sweet text-primary pb-1" aria-hidden>
           {sweet}
         </span>
       </h1>

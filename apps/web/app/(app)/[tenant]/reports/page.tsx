@@ -25,9 +25,9 @@ export default async function ReportsPage({ params }: { params: Promise<{ tenant
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {REPORT_CATALOG.filter((r) => canCtx(ctx, r.area, "read")).map((r) => (
             <Link key={r.id} href={`/${tenant}/reports/${r.id}`}>
-              <Card className="h-full gap-3 transition-shadow hover:shadow-md">
+              <Card className="h-full gap-3 transition-colors hover:bg-accent">
                 <CardHeader className="flex flex-row items-start gap-4">
-                  <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-metal text-white">
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-accent text-primary">
                     <Icon name={r.icon} className="size-5" />
                   </span>
                   <div className="space-y-1">

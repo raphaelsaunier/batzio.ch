@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import { explain, termFor } from "@batzio/i18n/glossary";
 import { useLocale, useT } from "@batzio/i18n/react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Batzi } from "@/components/fun/batzi";
+import { Coin } from "@/components/brand";
 
 /** Opens on hover (desktop) and on tap (touch), closes when the pointer leaves. */
 function useHoverOpen() {
@@ -48,11 +48,11 @@ function Explanation({ id }: { id: string }) {
   if (!entry) return null;
   return (
     <span className="flex gap-2.5">
-      <Batzi mood="thinking" className="mt-0.5 size-8 shrink-0" />
+      <Coin className="mt-0.5 size-8 shrink-0" />
       <span className="space-y-1">
         <span className="font-display block text-sm font-semibold">{entry.term}</span>
         <span className="text-muted-foreground block text-xs leading-relaxed">{entry.text}</span>
-        <span className="text-muted-foreground/70 block text-[10px] tracking-wide uppercase">{t("Jargon, decoded")}</span>
+        <span className="text-muted-foreground block text-xs">{t("Jargon, decoded")}</span>
       </span>
     </span>
   );

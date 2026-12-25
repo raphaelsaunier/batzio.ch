@@ -66,7 +66,7 @@ export default async function ApiSettingsPage({ params }: { params: Promise<{ te
             <CardTitle>{t("Connected apps")}</CardTitle>
           </CardHeader>
           <Table>
-            <TableHeader className="bg-muted/50">
+            <TableHeader>
               <TableRow>
                 <TableHead>{t("Name")}</TableHead>
                 <TableHead>{t("Access")}</TableHead>
@@ -111,7 +111,7 @@ export default async function ApiSettingsPage({ params }: { params: Promise<{ te
         </Card>
         <Card className="overflow-hidden py-0">
           <Table>
-            <TableHeader className="bg-muted/50">
+            <TableHeader>
               <TableRow>
                 <TableHead>{t("Name")}</TableHead>
                 <TableHead>{t("Key")}</TableHead>

@@ -150,7 +150,7 @@ data class Bootstrap(
 @Serializable data class QuickOutcome(val message: String, val record: RecordRef? = null)
 
 @Serializable data class FileRef(val id: Int, val name: String, val mime: String? = null)
-@Serializable data class ToolOutcome(val id: String, val tool: String, val title: String, val ok: Boolean, val summary: String? = null, val record: RecordRef? = null, val pending: Boolean? = null)
+@Serializable data class ToolOutcome(val id: String, val tool: String, val title: String, val ok: Boolean, val summary: String? = null, val record: RecordRef? = null, val pending: Boolean? = null, val input: JsonObject? = null)
 @Serializable data class ChatTurn(val id: Int, val role: String, val text: String, val files: List<FileRef>? = null, val tools: List<ToolOutcome>? = null, val refused: Boolean? = null)
 @Serializable data class DropOutcome(val file: FileRef, val handled: Boolean, val kind: String, val text: String? = null, val records: List<RecordRef> = emptyList())
 @Serializable data class StoredFile(val file: FileRef)
@@ -165,7 +165,7 @@ data class Bootstrap(
     val totals: Map<String, Double> = emptyMap(),
 )
 @Serializable data class TaxOption(val id: Int, val code: String, val rate: Double, val type: String)
-@Serializable data class RelatedRow(val id: Int, val title: String, val status: JsonElement? = null)
+@Serializable data class RelatedRow(val id: Int, val title: String, val status: JsonElement? = null, val values: JsonObject = JsonObject(emptyMap()))
 @Serializable data class RelatedList(val resource: String, val label: String, val foreignKey: String, val total: Int, val rows: List<RelatedRow>)
 @Serializable data class Attachment(val id: Int, val name: String, val mime_type: String? = null, val size: Long = 0)
 @Serializable data class HistoryEntry(

@@ -35,12 +35,22 @@ enum FieldText {
 }
 
 extension ResourceSchema {
-    /// Fields grouped into form sections, in definition order.
-    func sections(_ fields: [FieldDef]) -> [(title: String?, fields: [FieldDef])] {
-        var out: [(String?, [FieldDef])] = []
+    /// The chosen fields in definition order, grouped: a field with a section
+    /// starts it, and those after it belong to it (like on the web).
+    func sections(where chosen: (FieldDef) -> Bool) -> [FieldSection] {
+        var out: [FieldSection] = []
+        var title: String?
         for f in fields {
-            if let i = out.firstIndex(where: { $0.0 == f.section }) { out[i].1.append(f) } else { out.append((f.section, [f])) }
+            title = f.section ?? title
+            guard chosen(f) else { continue }
+            if let last = out.last, last.title == title { out[out.count - 1].fields.append(f) } else { out.append(FieldSection(title: title, fields: [f])) }
         }
-        return out.map { (title: $0.0, fields: $0.1) }
+        return out
     }
+}
+
+struct FieldSection: Identifiable {
+    let title: String?
+    var fields: [FieldDef]
+    var id: String { fields.first?.name ?? "" }
 }

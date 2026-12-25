@@ -208,7 +208,7 @@ export function RecordForm({ tenant, resource, recordId, initial, labels: initia
           <Card className="gap-4 py-5">
             {section.title && (
               <CardHeader className="px-5">
-                <CardTitle className="text-sm font-semibold tracking-wide text-muted-foreground uppercase">{section.title}</CardTitle>
+                <CardTitle>{section.title}</CardTitle>
               </CardHeader>
             )}
             <CardContent className="grid grid-cols-1 gap-x-4 gap-y-4 px-5 sm:grid-cols-6">
@@ -243,7 +243,7 @@ export function RecordForm({ tenant, resource, recordId, initial, labels: initia
       ))}
       {sections.length === 0 && resource.children.map(renderChild)}
       {!disabled && (
-        <div className="sticky bottom-0 z-10 -mx-4 flex items-center justify-end gap-2 border-t bg-background/90 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6">
+        <div className="sticky bottom-0 z-10 -mx-4 flex items-center justify-end gap-2 bg-background px-4 py-3 sm:-mx-6 sm:px-6">
           {dirty && <span className="mr-auto text-xs text-muted-foreground">{t("Unsaved changes")}</span>}
           <Button
             type="button"

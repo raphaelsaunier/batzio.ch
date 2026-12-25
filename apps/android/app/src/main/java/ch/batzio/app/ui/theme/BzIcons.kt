@@ -27,12 +27,16 @@ fun bzIcon(name: String?): ImageVector = when (name) {
     "CalendarClock" -> Icons.Outlined.Schedule
     "CalendarOff" -> Icons.Outlined.EventBusy
     "CalendarRange" -> Icons.Outlined.DateRange
+    "Check" -> Icons.Outlined.Check
     "CheckCheck" -> Icons.Outlined.DoneAll
     "CircleSlash" -> Icons.Outlined.Block
     "ClipboardList" -> Icons.Outlined.Assignment
     "Coins" -> Icons.Outlined.MonetizationOn
     "Copy" -> Icons.Outlined.ContentCopy
+    "CreditCard" -> Icons.Outlined.CreditCard
+    "Eye" -> Icons.Outlined.Visibility
     "EyeOff" -> Icons.Outlined.VisibilityOff
+    "Factory" -> Icons.Outlined.Factory
     "FileInput" -> Icons.Outlined.Input
     "FileOutput" -> Icons.Outlined.Output
     "FilePen" -> Icons.Outlined.Edit
@@ -42,6 +46,7 @@ fun bzIcon(name: String?): ImageVector = when (name) {
     "FolderKanban" -> Icons.Outlined.FolderOpen
     "FolderTree" -> Icons.Outlined.AccountTree
     "Globe" -> Icons.Outlined.Public
+    "GraduationCap" -> Icons.Outlined.School
     "Hammer" -> Icons.Outlined.Construction
     "HandCoins" -> Icons.Outlined.Paid
     "IdCard" -> Icons.Outlined.Badge
@@ -56,7 +61,9 @@ fun bzIcon(name: String?): ImageVector = when (name) {
     "LockOpen" -> Icons.Outlined.LockOpen
     "Mail" -> Icons.Outlined.Mail
     "MapPin" -> Icons.Outlined.Place
+    "Merge" -> Icons.Outlined.CallMerge
     "MessageSquare" -> Icons.Outlined.Chat
+    "MessageSquareQuote" -> Icons.Outlined.FormatQuote
     "Network" -> Icons.Outlined.Hub
     "NotebookPen" -> Icons.Outlined.EditNote
     "Package" -> Icons.Outlined.Inventory2
@@ -70,6 +77,7 @@ fun bzIcon(name: String?): ImageVector = when (name) {
     "ReceiptText" -> Icons.Outlined.ReceiptLong
     "Repeat" -> Icons.Outlined.Repeat
     "Rows3" -> Icons.Outlined.TableRows
+    "Ruler" -> Icons.Outlined.Straighten
     "Scale" -> Icons.Outlined.Balance
     "Search" -> Icons.Outlined.Search
     "Send" -> Icons.Outlined.Send
@@ -80,6 +88,7 @@ fun bzIcon(name: String?): ImageVector = when (name) {
     "Stamp" -> Icons.Outlined.Approval
     "StickyNote" -> Icons.Outlined.StickyNote2
     "Sun" -> Icons.Outlined.WbSunny
+    "Tags" -> Icons.Outlined.LocalOffer
     "ThumbsDown" -> Icons.Outlined.ThumbDown
     "ThumbsUp" -> Icons.Outlined.ThumbUp
     "Timer" -> Icons.Outlined.Timer

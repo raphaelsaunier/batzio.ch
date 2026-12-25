@@ -51,7 +51,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ tenan
           )
             .filter((l) => canCtx(ctx, l.area, "read"))
             .map((l) => (
-              <Link key={l.href} href={`/${tenant}/${l.href}`} className="neu-card hover:border-primary/40 flex items-start gap-3 p-4 transition-colors">
+              <Link key={l.href} href={`/${tenant}/${l.href}`} className="panel hover:bg-accent flex items-start gap-3 p-4 transition-colors">
                 <span className="bg-accent text-accent-foreground flex size-9 shrink-0 items-center justify-center rounded-lg">
                   <Icon name={l.icon} className="size-4.5" />
                 </span>
@@ -138,7 +138,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ tenan
           </CardHeader>
           <CardContent className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {masterDataLinks(tenant, ctx.role).map((l) => (
-              <Link key={l.href} href={l.href} className="flex items-start gap-3 rounded-lg border p-3 transition-colors hover:bg-muted/50">
+              <Link key={l.href} href={l.href} className="flex items-start gap-3 rounded-lg border p-3 transition-colors hover:bg-accent">
                 <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-accent text-accent-foreground">
                   <Icon name={l.icon} className="size-4" />
                 </span>
@@ -154,7 +154,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ tenan
               { title: N_("Business years"), href: `/${tenant}/business_years`, icon: "CalendarRange", description: N_("Open and close financial years.") },
               { title: N_("Bank accounts"), href: `/${tenant}/bank_accounts`, icon: "Landmark", description: N_("IBAN, QR-IBAN and ledger accounts.") },
             ].map((l) => (
-              <Link key={l.href} href={l.href} className="flex items-start gap-3 rounded-lg border p-3 transition-colors hover:bg-muted/50">
+              <Link key={l.href} href={l.href} className="flex items-start gap-3 rounded-lg border p-3 transition-colors hover:bg-accent">
                 <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-accent text-accent-foreground">
                   <Icon name={l.icon} className="size-4" />
                 </span>

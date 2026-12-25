@@ -1,5 +1,5 @@
 import { Bot, Check, Loader2, MessageSquareText, Paperclip, Plug, Sparkles, Truck } from "lucide-react";
-import { Batzi, type BatziMood } from "@/components/fun/batzi";
+import { Coin } from "@/components/brand";
 import { cn } from "@/lib/utils";
 import { getT } from "@/lib/i18n/server";
 import { Figures } from "./figures";
@@ -13,7 +13,6 @@ interface Chat {
   attachment?: string;
   tools: string[];
   answer: string;
-  mood: BatziMood;
 }
 
 export async function AgentChats() {
@@ -25,7 +24,6 @@ export async function AgentChats() {
       ask: t("Invoice Bergsicht Hotels for 4 hours of consulting at 180 and issue it."),
       tools: [t("Found Bergsicht Hotels AG"), t("Created the invoice"), t("Issued it")],
       answer: t("Done: INV-2026-0008 for CHF 778.30 including 8.1 % VAT, due on 25.11.2026. The PDF with the QR-bill is ready."),
-      mood: "happy",
     },
     {
       client: t("Batzi, built into every screen"),
@@ -33,7 +31,6 @@ export async function AgentChats() {
       ask: t("Who still owes me money?"),
       tools: [t("Checked the open invoices")],
       answer: t("CHF 3’770.50 across four invoices: Rhein Logistik AG 1’827.95 (one 9 days late), Atelier Morel Sàrl 1’456.10 (13 days late), Kaffeerösterei Lindenhof 486.45. Shall I prepare reminders for the two late ones?"),
-      mood: "thinking",
     },
     {
       client: t("Your own assistant"),
@@ -42,14 +39,13 @@ export async function AgentChats() {
       attachment: "sbb-ticket.jpg",
       tools: [t("Read the ticket"), t("Booked the expense")],
       answer: t("Booked CHF 87.60 to travel expenses (6640), including CHF 6.56 input VAT, with the ticket attached and linked to the project."),
-      mood: "wink",
     },
   ];
   return (
     <div className="grid gap-5 lg:grid-cols-3">
       {chats.map((c) => (
-        <figure key={c.client} className="neu-card flex flex-col gap-3 p-5">
-          <figcaption className="text-muted-foreground flex items-center gap-2 text-xs font-semibold tracking-wide uppercase">
+        <figure key={c.client} className="panel flex flex-col gap-3 p-5">
+          <figcaption className="text-muted-foreground flex items-center gap-2 text-sm font-semibold">
             <c.icon className="size-3.5" /> {c.client}
           </figcaption>
           <div className="bg-primary text-primary-foreground ml-6 rounded-2xl rounded-br-md px-3.5 py-2.5 text-sm">
@@ -68,7 +64,7 @@ export async function AgentChats() {
             ))}
           </ul>
           <div className="flex items-end gap-2">
-            <Batzi mood={c.mood} className="size-9 shrink-0" />
+            <Coin className="size-9 shrink-0" />
             <div className="bg-muted min-w-0 rounded-2xl rounded-bl-md px-3.5 py-2.5 text-sm leading-6">
               <Figures text={c.answer} />
             </div>
@@ -90,11 +86,11 @@ export async function McpConfig() {
   }
 }`;
   return (
-    <div className="neu-card overflow-hidden">
-      <div className="text-muted-foreground flex items-center gap-2 border-b px-4 py-2.5 text-xs">
+    <div className="panel overflow-hidden">
+      <div className="text-muted-foreground flex items-center gap-2 px-5 pt-4 text-sm">
         <MessageSquareText className="size-3.5" /> {t("Connect any MCP client in one paste")}
       </div>
-      <pre className="overflow-x-auto p-4 font-mono text-xs leading-5">
+      <pre className="overflow-x-auto p-5 font-mono text-xs leading-5">
         <code>{config}</code>
       </pre>
     </div>
@@ -119,7 +115,7 @@ export async function CompatDiff() {
     [" ", "POST /4.0/purchase/bills"],
   ];
   return (
-    <div className="overflow-hidden rounded-2xl border bg-zinc-950 text-zinc-100 shadow-[0_30px_60px_-30px_rgb(15_30_60/0.6)]">
+    <div className="overflow-hidden rounded-2xl bg-zinc-950 text-zinc-100">
       <div className="flex items-center gap-1.5 border-b border-white/10 px-4 py-2.5">
         <span className="size-2.5 rounded-full bg-red-400/80" />
         <span className="size-2.5 rounded-full bg-amber-300/80" />
@@ -189,7 +185,7 @@ export async function MoveInSteps() {
       <ol className="space-y-4">
         {steps.map((s, i) => (
           <li key={s.title} className="flex gap-4">
-            <span className="bg-metal font-display flex size-9 shrink-0 items-center justify-center rounded-full text-sm font-bold text-white">{i + 1}</span>
+            <span className="bg-hero text-hero-foreground font-display flex size-9 shrink-0 items-center justify-center rounded-full text-sm font-bold">{i + 1}</span>
             <div>
               <h3 className="font-display text-lg font-semibold">{s.title}</h3>
               <p className="text-muted-foreground text-sm leading-6">{s.text}</p>
@@ -197,9 +193,9 @@ export async function MoveInSteps() {
           </li>
         ))}
       </ol>
-      <div className="neu-card p-5" aria-hidden>
+      <div className="panel p-5" aria-hidden>
         <div className="mb-4 flex items-center gap-3">
-          <span className="bg-metal flex size-9 items-center justify-center rounded-xl text-white">
+          <span className="bg-accent text-primary flex size-9 items-center justify-center rounded-lg">
             <Truck className="size-4" />
           </span>
           <div>
@@ -219,7 +215,7 @@ export async function MoveInSteps() {
           ))}
         </ul>
         <div className="bg-muted mt-4 h-2 overflow-hidden rounded-full">
-          <div className="bg-metal h-full w-[82%] rounded-full" />
+          <div className="bg-primary h-full w-[82%] rounded-full" />
         </div>
       </div>
     </div>

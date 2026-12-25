@@ -4,448 +4,162 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Default">
-            <Color x:Key="BzBackgroundColor">#FFEDF3FA</Color>
-            <SolidColorBrush x:Key="BzBackgroundBrush" Color="#FFEDF3FA" />
-            <Color x:Key="BzForegroundColor">#FF152030</Color>
-            <SolidColorBrush x:Key="BzForegroundBrush" Color="#FF152030" />
-            <Color x:Key="BzCardColor">#FFFFFFFF</Color>
-            <SolidColorBrush x:Key="BzCardBrush" Color="#FFFFFFFF" />
-            <Color x:Key="BzCardForegroundColor">#FF152030</Color>
-            <SolidColorBrush x:Key="BzCardForegroundBrush" Color="#FF152030" />
-            <Color x:Key="BzPopoverColor">#FFFFFFFF</Color>
-            <SolidColorBrush x:Key="BzPopoverBrush" Color="#FFFFFFFF" />
-            <Color x:Key="BzPopoverForegroundColor">#FF152030</Color>
-            <SolidColorBrush x:Key="BzPopoverForegroundBrush" Color="#FF152030" />
-            <Color x:Key="BzPrimaryColor">#FF2863AB</Color>
-            <SolidColorBrush x:Key="BzPrimaryBrush" Color="#FF2863AB" />
-            <Color x:Key="BzPrimaryForegroundColor">#FFFAFCFE</Color>
-            <SolidColorBrush x:Key="BzPrimaryForegroundBrush" Color="#FFFAFCFE" />
-            <Color x:Key="BzSecondaryColor">#FFE5F0FA</Color>
-            <SolidColorBrush x:Key="BzSecondaryBrush" Color="#FFE5F0FA" />
-            <Color x:Key="BzSecondaryForegroundColor">#FF1D3351</Color>
-            <SolidColorBrush x:Key="BzSecondaryForegroundBrush" Color="#FF1D3351" />
-            <Color x:Key="BzMutedColor">#FFEDF3F9</Color>
-            <SolidColorBrush x:Key="BzMutedBrush" Color="#FFEDF3F9" />
-            <Color x:Key="BzMutedForegroundColor">#FF606D7D</Color>
-            <SolidColorBrush x:Key="BzMutedForegroundBrush" Color="#FF606D7D" />
-            <Color x:Key="BzAccentColor">#FFDDEDFE</Color>
-            <SolidColorBrush x:Key="BzAccentBrush" Color="#FFDDEDFE" />
-            <Color x:Key="BzAccentForegroundColor">#FF14335B</Color>
-            <SolidColorBrush x:Key="BzAccentForegroundBrush" Color="#FF14335B" />
-            <Color x:Key="BzDestructiveColor">#FFBE222D</Color>
-            <SolidColorBrush x:Key="BzDestructiveBrush" Color="#FFBE222D" />
-            <Color x:Key="BzSuccessColor">#FF03734A</Color>
-            <SolidColorBrush x:Key="BzSuccessBrush" Color="#FF03734A" />
-            <Color x:Key="BzWarningColor">#FFE49839</Color>
-            <SolidColorBrush x:Key="BzWarningBrush" Color="#FFE49839" />
-            <Color x:Key="BzInfoColor">#FF00669E</Color>
-            <SolidColorBrush x:Key="BzInfoBrush" Color="#FF00669E" />
-            <Color x:Key="BzSunColor">#FFFACA4B</Color>
-            <SolidColorBrush x:Key="BzSunBrush" Color="#FFFACA4B" />
-            <Color x:Key="BzMintColor">#FF95E4C6</Color>
-            <SolidColorBrush x:Key="BzMintBrush" Color="#FF95E4C6" />
-            <Color x:Key="BzCoralColor">#FFF98F82</Color>
-            <SolidColorBrush x:Key="BzCoralBrush" Color="#FFF98F82" />
-            <Color x:Key="BzLilacColor">#FFC1B4EC</Color>
-            <SolidColorBrush x:Key="BzLilacBrush" Color="#FFC1B4EC" />
-            <Color x:Key="BzBorderColor">#FFDCE4EC</Color>
-            <SolidColorBrush x:Key="BzBorderBrush" Color="#FFDCE4EC" />
-            <Color x:Key="BzInputColor">#FFD4DEE7</Color>
-            <SolidColorBrush x:Key="BzInputBrush" Color="#FFD4DEE7" />
-            <Color x:Key="BzFieldColor">#FFFFFFFF</Color>
-            <SolidColorBrush x:Key="BzFieldBrush" Color="#FFFFFFFF" />
-            <Color x:Key="BzFieldReadonlyColor">#FFE7EEF5</Color>
-            <SolidColorBrush x:Key="BzFieldReadonlyBrush" Color="#FFE7EEF5" />
-            <Color x:Key="BzRingColor">#FF5590CC</Color>
-            <SolidColorBrush x:Key="BzRingBrush" Color="#FF5590CC" />
-            <Color x:Key="BzChart1Color">#FF2863AB</Color>
-            <SolidColorBrush x:Key="BzChart1Brush" Color="#FF2863AB" />
-            <Color x:Key="BzChart2Color">#FF519BC8</Color>
-            <SolidColorBrush x:Key="BzChart2Brush" Color="#FF519BC8" />
-            <Color x:Key="BzChart3Color">#FF95C6DC</Color>
-            <SolidColorBrush x:Key="BzChart3Brush" Color="#FF95C6DC" />
-            <Color x:Key="BzChart4Color">#FF2A416D</Color>
-            <SolidColorBrush x:Key="BzChart4Brush" Color="#FF2A416D" />
-            <Color x:Key="BzChart5Color">#FFA2ACB7</Color>
-            <SolidColorBrush x:Key="BzChart5Brush" Color="#FFA2ACB7" />
-            <Color x:Key="BzSidebarColor">#FFEEF6FE</Color>
-            <SolidColorBrush x:Key="BzSidebarBrush" Color="#FFEEF6FE" />
-            <Color x:Key="BzSidebarForegroundColor">#FF344358</Color>
-            <SolidColorBrush x:Key="BzSidebarForegroundBrush" Color="#FF344358" />
-            <Color x:Key="BzSidebarPrimaryColor">#FF2863AB</Color>
-            <SolidColorBrush x:Key="BzSidebarPrimaryBrush" Color="#FF2863AB" />
-            <Color x:Key="BzSidebarPrimaryForegroundColor">#FFFAFCFE</Color>
-            <SolidColorBrush x:Key="BzSidebarPrimaryForegroundBrush" Color="#FFFAFCFE" />
-            <Color x:Key="BzSidebarAccentColor">#FFFFFFFF</Color>
-            <SolidColorBrush x:Key="BzSidebarAccentBrush" Color="#FFFFFFFF" />
-            <Color x:Key="BzSidebarAccentForegroundColor">#FF132032</Color>
-            <SolidColorBrush x:Key="BzSidebarAccentForegroundBrush" Color="#FF132032" />
-            <Color x:Key="BzSidebarBorderColor">#FFDEE6EE</Color>
-            <SolidColorBrush x:Key="BzSidebarBorderBrush" Color="#FFDEE6EE" />
-            <Color x:Key="BzSidebarRingColor">#FF5590CC</Color>
-            <SolidColorBrush x:Key="BzSidebarRingBrush" Color="#FF5590CC" />
-            <Color x:Key="BzMetalFromColor">#FF235193</Color>
-            <SolidColorBrush x:Key="BzMetalFromBrush" Color="#FF235193" />
-            <Color x:Key="BzMetalMidColor">#FF317AB3</Color>
-            <SolidColorBrush x:Key="BzMetalMidBrush" Color="#FF317AB3" />
-            <Color x:Key="BzMetalToColor">#FF234077</Color>
-            <SolidColorBrush x:Key="BzMetalToBrush" Color="#FF234077" />
-            <Color x:Key="BzSky1Color">#B3D1ECFF</Color>
-            <SolidColorBrush x:Key="BzSky1Brush" Color="#B3D1ECFF" />
-            <Color x:Key="BzSky2Color">#73EEECFF</Color>
-            <SolidColorBrush x:Key="BzSky2Brush" Color="#73EEECFF" />
-            <Color x:Key="BzNeuSurfaceColor">#FFEDF3FA</Color>
-            <SolidColorBrush x:Key="BzNeuSurfaceBrush" Color="#FFEDF3FA" />
-            <Color x:Key="BzNeuLightColor">#F2FFFFFF</Color>
-            <SolidColorBrush x:Key="BzNeuLightBrush" Color="#F2FFFFFF" />
-            <Color x:Key="BzNeuDarkColor">#7A95A7BA</Color>
-            <SolidColorBrush x:Key="BzNeuDarkBrush" Color="#7A95A7BA" />
-            <Color x:Key="BzDeskColor">#FFE1E9F1</Color>
-            <SolidColorBrush x:Key="BzDeskBrush" Color="#FFE1E9F1" />
-            <LinearGradientBrush x:Key="BzMetalBrush" StartPoint="0,0" EndPoint="1,1">
-                <GradientStop Color="#FF235193" Offset="0" />
-                <GradientStop Color="#FF317AB3" Offset="0.5" />
-                <GradientStop Color="#FF234077" Offset="1" />
-            </LinearGradientBrush>
-            <SolidColorBrush x:Key="ApplicationPageBackgroundThemeBrush" Color="#FFEDF3FA" />
-            <SolidColorBrush x:Key="ButtonBackground" Color="#FFEDF3FA" />
-            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#FFDDEDFE" />
-            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#FFE5F0FA" />
-            <SolidColorBrush x:Key="ButtonForeground" Color="#FF152030" />
-            <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#FF152030" />
-            <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#FF152030" />
-            <SolidColorBrush x:Key="ButtonBorderBrush" Color="#FFDCE4EC" />
-            <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#FFDCE4EC" />
-            <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#FFDCE4EC" />
-            <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="#FF234077" />
-            <SolidColorBrush x:Key="AccentButtonForeground" Color="#FFFAFCFE" />
-            <SolidColorBrush x:Key="AccentButtonForegroundPointerOver" Color="#FFFAFCFE" />
-            <SolidColorBrush x:Key="AccentButtonForegroundPressed" Color="#FFFAFCFE" />
-            <SolidColorBrush x:Key="NavigationViewDefaultPaneBackground" Color="#FFEEF6FE" />
-            <SolidColorBrush x:Key="NavigationViewExpandedPaneBackground" Color="#FFEEF6FE" />
-            <SolidColorBrush x:Key="NavigationViewContentBackground" Color="#FFEDF3FA" />
-            <LinearGradientBrush x:Key="AccentButtonBackground" StartPoint="0,0" EndPoint="1,1">
-                <GradientStop Color="#FF235193" Offset="0" />
-                <GradientStop Color="#FF317AB3" Offset="0.5" />
-                <GradientStop Color="#FF234077" Offset="1" />
-            </LinearGradientBrush>
-            <LinearGradientBrush x:Key="AccentButtonBackgroundPointerOver" StartPoint="0,0" EndPoint="1,1">
-                <GradientStop Color="#FF235193" Offset="0" />
-                <GradientStop Color="#FF317AB3" Offset="0.5" />
-                <GradientStop Color="#FF234077" Offset="1" />
-            </LinearGradientBrush>
-            <Color x:Key="SystemAccentColor">#FF2863AB</Color>
-            <Color x:Key="SystemAccentColorLight1">#FF2863AB</Color>
-            <Color x:Key="SystemAccentColorLight2">#FF2863AB</Color>
-            <Color x:Key="SystemAccentColorLight3">#FF2863AB</Color>
-            <Color x:Key="SystemAccentColorDark1">#FF2863AB</Color>
-            <Color x:Key="SystemAccentColorDark2">#FF2863AB</Color>
-            <Color x:Key="SystemAccentColorDark3">#FF2863AB</Color>
+            <Color x:Key="BzPrimaryColor">#FF2C568A</Color>
+            <SolidColorBrush x:Key="BzPrimaryBrush" Color="#FF2C568A" />
+            <Color x:Key="BzPrimaryForegroundColor">#FFFFFFFF</Color>
+            <SolidColorBrush x:Key="BzPrimaryForegroundBrush" Color="#FFFFFFFF" />
+            <Color x:Key="BzAccentColor">#FFE3ECF7</Color>
+            <SolidColorBrush x:Key="BzAccentBrush" Color="#FFE3ECF7" />
+            <Color x:Key="BzAccentForegroundColor">#FF1D3C63</Color>
+            <SolidColorBrush x:Key="BzAccentForegroundBrush" Color="#FF1D3C63" />
+            <Color x:Key="BzHeroColor">#FF1D3C63</Color>
+            <SolidColorBrush x:Key="BzHeroBrush" Color="#FF1D3C63" />
+            <Color x:Key="BzHeroForegroundColor">#FFFFFFFF</Color>
+            <SolidColorBrush x:Key="BzHeroForegroundBrush" Color="#FFFFFFFF" />
+            <Color x:Key="BzHeroMutedColor">#FFD3E0F0</Color>
+            <SolidColorBrush x:Key="BzHeroMutedBrush" Color="#FFD3E0F0" />
+            <Color x:Key="BzHeroFillColor">#FF2C568A</Color>
+            <SolidColorBrush x:Key="BzHeroFillBrush" Color="#FF2C568A" />
+            <Color x:Key="BzHeroLineColor">#FF9CC2F0</Color>
+            <SolidColorBrush x:Key="BzHeroLineBrush" Color="#FF9CC2F0" />
+            <Color x:Key="BzDestructiveColor">#FFB3261E</Color>
+            <SolidColorBrush x:Key="BzDestructiveBrush" Color="#FFB3261E" />
+            <Color x:Key="BzDestructiveSoftColor">#FFFBDFDC</Color>
+            <SolidColorBrush x:Key="BzDestructiveSoftBrush" Color="#FFFBDFDC" />
+            <Color x:Key="BzSuccessColor">#FF1B6B3A</Color>
+            <SolidColorBrush x:Key="BzSuccessBrush" Color="#FF1B6B3A" />
+            <Color x:Key="BzSuccessSoftColor">#FFDDF1E2</Color>
+            <SolidColorBrush x:Key="BzSuccessSoftBrush" Color="#FFDDF1E2" />
+            <Color x:Key="BzWarningColor">#FF805300</Color>
+            <SolidColorBrush x:Key="BzWarningBrush" Color="#FF805300" />
+            <Color x:Key="BzWarningSoftColor">#FFFBEBCB</Color>
+            <SolidColorBrush x:Key="BzWarningSoftBrush" Color="#FFFBEBCB" />
+            <Color x:Key="BzInfoColor">#FF234A7A</Color>
+            <SolidColorBrush x:Key="BzInfoBrush" Color="#FF234A7A" />
+            <Color x:Key="BzInfoSoftColor">#FFE3ECF7</Color>
+            <SolidColorBrush x:Key="BzInfoSoftBrush" Color="#FFE3ECF7" />
+            <Color x:Key="BzNeutralColor">#FF4A525B</Color>
+            <SolidColorBrush x:Key="BzNeutralBrush" Color="#FF4A525B" />
+            <Color x:Key="BzNeutralSoftColor">#FFECEEF1</Color>
+            <SolidColorBrush x:Key="BzNeutralSoftBrush" Color="#FFECEEF1" />
+            <Color x:Key="BzChart1Color">#FF2C568A</Color>
+            <SolidColorBrush x:Key="BzChart1Brush" Color="#FF2C568A" />
+            <Color x:Key="BzChart2Color">#FF5C8AC2</Color>
+            <SolidColorBrush x:Key="BzChart2Brush" Color="#FF5C8AC2" />
+            <Color x:Key="BzChart3Color">#FFA9C3E2</Color>
+            <SolidColorBrush x:Key="BzChart3Brush" Color="#FFA9C3E2" />
+            <Color x:Key="BzChart4Color">#FF1D3C63</Color>
+            <SolidColorBrush x:Key="BzChart4Brush" Color="#FF1D3C63" />
+            <Color x:Key="BzChart5Color">#FF9AA5B1</Color>
+            <SolidColorBrush x:Key="BzChart5Brush" Color="#FF9AA5B1" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
-            <Color x:Key="BzBackgroundColor">#FFEDF3FA</Color>
-            <SolidColorBrush x:Key="BzBackgroundBrush" Color="#FFEDF3FA" />
-            <Color x:Key="BzForegroundColor">#FF152030</Color>
-            <SolidColorBrush x:Key="BzForegroundBrush" Color="#FF152030" />
-            <Color x:Key="BzCardColor">#FFFFFFFF</Color>
-            <SolidColorBrush x:Key="BzCardBrush" Color="#FFFFFFFF" />
-            <Color x:Key="BzCardForegroundColor">#FF152030</Color>
-            <SolidColorBrush x:Key="BzCardForegroundBrush" Color="#FF152030" />
-            <Color x:Key="BzPopoverColor">#FFFFFFFF</Color>
-            <SolidColorBrush x:Key="BzPopoverBrush" Color="#FFFFFFFF" />
-            <Color x:Key="BzPopoverForegroundColor">#FF152030</Color>
-            <SolidColorBrush x:Key="BzPopoverForegroundBrush" Color="#FF152030" />
-            <Color x:Key="BzPrimaryColor">#FF2863AB</Color>
-            <SolidColorBrush x:Key="BzPrimaryBrush" Color="#FF2863AB" />
-            <Color x:Key="BzPrimaryForegroundColor">#FFFAFCFE</Color>
-            <SolidColorBrush x:Key="BzPrimaryForegroundBrush" Color="#FFFAFCFE" />
-            <Color x:Key="BzSecondaryColor">#FFE5F0FA</Color>
-            <SolidColorBrush x:Key="BzSecondaryBrush" Color="#FFE5F0FA" />
-            <Color x:Key="BzSecondaryForegroundColor">#FF1D3351</Color>
-            <SolidColorBrush x:Key="BzSecondaryForegroundBrush" Color="#FF1D3351" />
-            <Color x:Key="BzMutedColor">#FFEDF3F9</Color>
-            <SolidColorBrush x:Key="BzMutedBrush" Color="#FFEDF3F9" />
-            <Color x:Key="BzMutedForegroundColor">#FF606D7D</Color>
-            <SolidColorBrush x:Key="BzMutedForegroundBrush" Color="#FF606D7D" />
-            <Color x:Key="BzAccentColor">#FFDDEDFE</Color>
-            <SolidColorBrush x:Key="BzAccentBrush" Color="#FFDDEDFE" />
-            <Color x:Key="BzAccentForegroundColor">#FF14335B</Color>
-            <SolidColorBrush x:Key="BzAccentForegroundBrush" Color="#FF14335B" />
-            <Color x:Key="BzDestructiveColor">#FFBE222D</Color>
-            <SolidColorBrush x:Key="BzDestructiveBrush" Color="#FFBE222D" />
-            <Color x:Key="BzSuccessColor">#FF03734A</Color>
-            <SolidColorBrush x:Key="BzSuccessBrush" Color="#FF03734A" />
-            <Color x:Key="BzWarningColor">#FFE49839</Color>
-            <SolidColorBrush x:Key="BzWarningBrush" Color="#FFE49839" />
-            <Color x:Key="BzInfoColor">#FF00669E</Color>
-            <SolidColorBrush x:Key="BzInfoBrush" Color="#FF00669E" />
-            <Color x:Key="BzSunColor">#FFFACA4B</Color>
-            <SolidColorBrush x:Key="BzSunBrush" Color="#FFFACA4B" />
-            <Color x:Key="BzMintColor">#FF95E4C6</Color>
-            <SolidColorBrush x:Key="BzMintBrush" Color="#FF95E4C6" />
-            <Color x:Key="BzCoralColor">#FFF98F82</Color>
-            <SolidColorBrush x:Key="BzCoralBrush" Color="#FFF98F82" />
-            <Color x:Key="BzLilacColor">#FFC1B4EC</Color>
-            <SolidColorBrush x:Key="BzLilacBrush" Color="#FFC1B4EC" />
-            <Color x:Key="BzBorderColor">#FFDCE4EC</Color>
-            <SolidColorBrush x:Key="BzBorderBrush" Color="#FFDCE4EC" />
-            <Color x:Key="BzInputColor">#FFD4DEE7</Color>
-            <SolidColorBrush x:Key="BzInputBrush" Color="#FFD4DEE7" />
-            <Color x:Key="BzFieldColor">#FFFFFFFF</Color>
-            <SolidColorBrush x:Key="BzFieldBrush" Color="#FFFFFFFF" />
-            <Color x:Key="BzFieldReadonlyColor">#FFE7EEF5</Color>
-            <SolidColorBrush x:Key="BzFieldReadonlyBrush" Color="#FFE7EEF5" />
-            <Color x:Key="BzRingColor">#FF5590CC</Color>
-            <SolidColorBrush x:Key="BzRingBrush" Color="#FF5590CC" />
-            <Color x:Key="BzChart1Color">#FF2863AB</Color>
-            <SolidColorBrush x:Key="BzChart1Brush" Color="#FF2863AB" />
-            <Color x:Key="BzChart2Color">#FF519BC8</Color>
-            <SolidColorBrush x:Key="BzChart2Brush" Color="#FF519BC8" />
-            <Color x:Key="BzChart3Color">#FF95C6DC</Color>
-            <SolidColorBrush x:Key="BzChart3Brush" Color="#FF95C6DC" />
-            <Color x:Key="BzChart4Color">#FF2A416D</Color>
-            <SolidColorBrush x:Key="BzChart4Brush" Color="#FF2A416D" />
-            <Color x:Key="BzChart5Color">#FFA2ACB7</Color>
-            <SolidColorBrush x:Key="BzChart5Brush" Color="#FFA2ACB7" />
-            <Color x:Key="BzSidebarColor">#FFEEF6FE</Color>
-            <SolidColorBrush x:Key="BzSidebarBrush" Color="#FFEEF6FE" />
-            <Color x:Key="BzSidebarForegroundColor">#FF344358</Color>
-            <SolidColorBrush x:Key="BzSidebarForegroundBrush" Color="#FF344358" />
-            <Color x:Key="BzSidebarPrimaryColor">#FF2863AB</Color>
-            <SolidColorBrush x:Key="BzSidebarPrimaryBrush" Color="#FF2863AB" />
-            <Color x:Key="BzSidebarPrimaryForegroundColor">#FFFAFCFE</Color>
-            <SolidColorBrush x:Key="BzSidebarPrimaryForegroundBrush" Color="#FFFAFCFE" />
-            <Color x:Key="BzSidebarAccentColor">#FFFFFFFF</Color>
-            <SolidColorBrush x:Key="BzSidebarAccentBrush" Color="#FFFFFFFF" />
-            <Color x:Key="BzSidebarAccentForegroundColor">#FF132032</Color>
-            <SolidColorBrush x:Key="BzSidebarAccentForegroundBrush" Color="#FF132032" />
-            <Color x:Key="BzSidebarBorderColor">#FFDEE6EE</Color>
-            <SolidColorBrush x:Key="BzSidebarBorderBrush" Color="#FFDEE6EE" />
-            <Color x:Key="BzSidebarRingColor">#FF5590CC</Color>
-            <SolidColorBrush x:Key="BzSidebarRingBrush" Color="#FF5590CC" />
-            <Color x:Key="BzMetalFromColor">#FF235193</Color>
-            <SolidColorBrush x:Key="BzMetalFromBrush" Color="#FF235193" />
-            <Color x:Key="BzMetalMidColor">#FF317AB3</Color>
-            <SolidColorBrush x:Key="BzMetalMidBrush" Color="#FF317AB3" />
-            <Color x:Key="BzMetalToColor">#FF234077</Color>
-            <SolidColorBrush x:Key="BzMetalToBrush" Color="#FF234077" />
-            <Color x:Key="BzSky1Color">#B3D1ECFF</Color>
-            <SolidColorBrush x:Key="BzSky1Brush" Color="#B3D1ECFF" />
-            <Color x:Key="BzSky2Color">#73EEECFF</Color>
-            <SolidColorBrush x:Key="BzSky2Brush" Color="#73EEECFF" />
-            <Color x:Key="BzNeuSurfaceColor">#FFEDF3FA</Color>
-            <SolidColorBrush x:Key="BzNeuSurfaceBrush" Color="#FFEDF3FA" />
-            <Color x:Key="BzNeuLightColor">#F2FFFFFF</Color>
-            <SolidColorBrush x:Key="BzNeuLightBrush" Color="#F2FFFFFF" />
-            <Color x:Key="BzNeuDarkColor">#7A95A7BA</Color>
-            <SolidColorBrush x:Key="BzNeuDarkBrush" Color="#7A95A7BA" />
-            <Color x:Key="BzDeskColor">#FFE1E9F1</Color>
-            <SolidColorBrush x:Key="BzDeskBrush" Color="#FFE1E9F1" />
-            <LinearGradientBrush x:Key="BzMetalBrush" StartPoint="0,0" EndPoint="1,1">
-                <GradientStop Color="#FF235193" Offset="0" />
-                <GradientStop Color="#FF317AB3" Offset="0.5" />
-                <GradientStop Color="#FF234077" Offset="1" />
-            </LinearGradientBrush>
-            <SolidColorBrush x:Key="ApplicationPageBackgroundThemeBrush" Color="#FFEDF3FA" />
-            <SolidColorBrush x:Key="ButtonBackground" Color="#FFEDF3FA" />
-            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#FFDDEDFE" />
-            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#FFE5F0FA" />
-            <SolidColorBrush x:Key="ButtonForeground" Color="#FF152030" />
-            <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#FF152030" />
-            <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#FF152030" />
-            <SolidColorBrush x:Key="ButtonBorderBrush" Color="#FFDCE4EC" />
-            <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#FFDCE4EC" />
-            <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#FFDCE4EC" />
-            <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="#FF234077" />
-            <SolidColorBrush x:Key="AccentButtonForeground" Color="#FFFAFCFE" />
-            <SolidColorBrush x:Key="AccentButtonForegroundPointerOver" Color="#FFFAFCFE" />
-            <SolidColorBrush x:Key="AccentButtonForegroundPressed" Color="#FFFAFCFE" />
-            <SolidColorBrush x:Key="NavigationViewDefaultPaneBackground" Color="#FFEEF6FE" />
-            <SolidColorBrush x:Key="NavigationViewExpandedPaneBackground" Color="#FFEEF6FE" />
-            <SolidColorBrush x:Key="NavigationViewContentBackground" Color="#FFEDF3FA" />
-            <LinearGradientBrush x:Key="AccentButtonBackground" StartPoint="0,0" EndPoint="1,1">
-                <GradientStop Color="#FF235193" Offset="0" />
-                <GradientStop Color="#FF317AB3" Offset="0.5" />
-                <GradientStop Color="#FF234077" Offset="1" />
-            </LinearGradientBrush>
-            <LinearGradientBrush x:Key="AccentButtonBackgroundPointerOver" StartPoint="0,0" EndPoint="1,1">
-                <GradientStop Color="#FF235193" Offset="0" />
-                <GradientStop Color="#FF317AB3" Offset="0.5" />
-                <GradientStop Color="#FF234077" Offset="1" />
-            </LinearGradientBrush>
-            <Color x:Key="SystemAccentColor">#FF2863AB</Color>
-            <Color x:Key="SystemAccentColorLight1">#FF2863AB</Color>
-            <Color x:Key="SystemAccentColorLight2">#FF2863AB</Color>
-            <Color x:Key="SystemAccentColorLight3">#FF2863AB</Color>
-            <Color x:Key="SystemAccentColorDark1">#FF2863AB</Color>
-            <Color x:Key="SystemAccentColorDark2">#FF2863AB</Color>
-            <Color x:Key="SystemAccentColorDark3">#FF2863AB</Color>
+            <Color x:Key="BzPrimaryColor">#FF2C568A</Color>
+            <SolidColorBrush x:Key="BzPrimaryBrush" Color="#FF2C568A" />
+            <Color x:Key="BzPrimaryForegroundColor">#FFFFFFFF</Color>
+            <SolidColorBrush x:Key="BzPrimaryForegroundBrush" Color="#FFFFFFFF" />
+            <Color x:Key="BzAccentColor">#FFE3ECF7</Color>
+            <SolidColorBrush x:Key="BzAccentBrush" Color="#FFE3ECF7" />
+            <Color x:Key="BzAccentForegroundColor">#FF1D3C63</Color>
+            <SolidColorBrush x:Key="BzAccentForegroundBrush" Color="#FF1D3C63" />
+            <Color x:Key="BzHeroColor">#FF1D3C63</Color>
+            <SolidColorBrush x:Key="BzHeroBrush" Color="#FF1D3C63" />
+            <Color x:Key="BzHeroForegroundColor">#FFFFFFFF</Color>
+            <SolidColorBrush x:Key="BzHeroForegroundBrush" Color="#FFFFFFFF" />
+            <Color x:Key="BzHeroMutedColor">#FFD3E0F0</Color>
+            <SolidColorBrush x:Key="BzHeroMutedBrush" Color="#FFD3E0F0" />
+            <Color x:Key="BzHeroFillColor">#FF2C568A</Color>
+            <SolidColorBrush x:Key="BzHeroFillBrush" Color="#FF2C568A" />
+            <Color x:Key="BzHeroLineColor">#FF9CC2F0</Color>
+            <SolidColorBrush x:Key="BzHeroLineBrush" Color="#FF9CC2F0" />
+            <Color x:Key="BzDestructiveColor">#FFB3261E</Color>
+            <SolidColorBrush x:Key="BzDestructiveBrush" Color="#FFB3261E" />
+            <Color x:Key="BzDestructiveSoftColor">#FFFBDFDC</Color>
+            <SolidColorBrush x:Key="BzDestructiveSoftBrush" Color="#FFFBDFDC" />
+            <Color x:Key="BzSuccessColor">#FF1B6B3A</Color>
+            <SolidColorBrush x:Key="BzSuccessBrush" Color="#FF1B6B3A" />
+            <Color x:Key="BzSuccessSoftColor">#FFDDF1E2</Color>
+            <SolidColorBrush x:Key="BzSuccessSoftBrush" Color="#FFDDF1E2" />
+            <Color x:Key="BzWarningColor">#FF805300</Color>
+            <SolidColorBrush x:Key="BzWarningBrush" Color="#FF805300" />
+            <Color x:Key="BzWarningSoftColor">#FFFBEBCB</Color>
+            <SolidColorBrush x:Key="BzWarningSoftBrush" Color="#FFFBEBCB" />
+            <Color x:Key="BzInfoColor">#FF234A7A</Color>
+            <SolidColorBrush x:Key="BzInfoBrush" Color="#FF234A7A" />
+            <Color x:Key="BzInfoSoftColor">#FFE3ECF7</Color>
+            <SolidColorBrush x:Key="BzInfoSoftBrush" Color="#FFE3ECF7" />
+            <Color x:Key="BzNeutralColor">#FF4A525B</Color>
+            <SolidColorBrush x:Key="BzNeutralBrush" Color="#FF4A525B" />
+            <Color x:Key="BzNeutralSoftColor">#FFECEEF1</Color>
+            <SolidColorBrush x:Key="BzNeutralSoftBrush" Color="#FFECEEF1" />
+            <Color x:Key="BzChart1Color">#FF2C568A</Color>
+            <SolidColorBrush x:Key="BzChart1Brush" Color="#FF2C568A" />
+            <Color x:Key="BzChart2Color">#FF5C8AC2</Color>
+            <SolidColorBrush x:Key="BzChart2Brush" Color="#FF5C8AC2" />
+            <Color x:Key="BzChart3Color">#FFA9C3E2</Color>
+            <SolidColorBrush x:Key="BzChart3Brush" Color="#FFA9C3E2" />
+            <Color x:Key="BzChart4Color">#FF1D3C63</Color>
+            <SolidColorBrush x:Key="BzChart4Brush" Color="#FF1D3C63" />
+            <Color x:Key="BzChart5Color">#FF9AA5B1</Color>
+            <SolidColorBrush x:Key="BzChart5Brush" Color="#FF9AA5B1" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
-            <Color x:Key="BzBackgroundColor">#FF101724</Color>
-            <SolidColorBrush x:Key="BzBackgroundBrush" Color="#FF101724" />
-            <Color x:Key="BzForegroundColor">#FFEAEFF5</Color>
-            <SolidColorBrush x:Key="BzForegroundBrush" Color="#FFEAEFF5" />
-            <Color x:Key="BzCardColor">#FF111A27</Color>
-            <SolidColorBrush x:Key="BzCardBrush" Color="#FF111A27" />
-            <Color x:Key="BzCardForegroundColor">#FFEAEFF5</Color>
-            <SolidColorBrush x:Key="BzCardForegroundBrush" Color="#FFEAEFF5" />
-            <Color x:Key="BzPopoverColor">#FF111A27</Color>
-            <SolidColorBrush x:Key="BzPopoverBrush" Color="#FF111A27" />
-            <Color x:Key="BzPopoverForegroundColor">#FFEAEFF5</Color>
-            <SolidColorBrush x:Key="BzPopoverForegroundBrush" Color="#FFEAEFF5" />
-            <Color x:Key="BzPrimaryColor">#FF5EACEB</Color>
-            <SolidColorBrush x:Key="BzPrimaryBrush" Color="#FF5EACEB" />
-            <Color x:Key="BzPrimaryForegroundColor">#FF07101C</Color>
-            <SolidColorBrush x:Key="BzPrimaryForegroundBrush" Color="#FF07101C" />
-            <Color x:Key="BzSecondaryColor">#FF1C2738</Color>
-            <SolidColorBrush x:Key="BzSecondaryBrush" Color="#FF1C2738" />
-            <Color x:Key="BzSecondaryForegroundColor">#FFE3E8EE</Color>
-            <SolidColorBrush x:Key="BzSecondaryForegroundBrush" Color="#FFE3E8EE" />
-            <Color x:Key="BzMutedColor">#FF1A2331</Color>
-            <SolidColorBrush x:Key="BzMutedBrush" Color="#FF1A2331" />
-            <Color x:Key="BzMutedForegroundColor">#FF97A7B7</Color>
-            <SolidColorBrush x:Key="BzMutedForegroundBrush" Color="#FF97A7B7" />
-            <Color x:Key="BzAccentColor">#FF1E2B42</Color>
-            <SolidColorBrush x:Key="BzAccentBrush" Color="#FF1E2B42" />
-            <Color x:Key="BzAccentForegroundColor">#FFEAEFF5</Color>
-            <SolidColorBrush x:Key="BzAccentForegroundBrush" Color="#FFEAEFF5" />
-            <Color x:Key="BzDestructiveColor">#FFF66C6D</Color>
-            <SolidColorBrush x:Key="BzDestructiveBrush" Color="#FFF66C6D" />
-            <Color x:Key="BzSuccessColor">#FF53C48E</Color>
-            <SolidColorBrush x:Key="BzSuccessBrush" Color="#FF53C48E" />
-            <Color x:Key="BzWarningColor">#FFF5B75B</Color>
-            <SolidColorBrush x:Key="BzWarningBrush" Color="#FFF5B75B" />
-            <Color x:Key="BzInfoColor">#FF5EADE2</Color>
-            <SolidColorBrush x:Key="BzInfoBrush" Color="#FF5EADE2" />
-            <Color x:Key="BzSunColor">#FFF0C551</Color>
-            <SolidColorBrush x:Key="BzSunBrush" Color="#FFF0C551" />
-            <Color x:Key="BzMintColor">#FF68B79A</Color>
-            <SolidColorBrush x:Key="BzMintBrush" Color="#FF68B79A" />
-            <Color x:Key="BzCoralColor">#FFE47D70</Color>
-            <SolidColorBrush x:Key="BzCoralBrush" Color="#FFE47D70" />
-            <Color x:Key="BzLilacColor">#FFA295CB</Color>
-            <SolidColorBrush x:Key="BzLilacBrush" Color="#FFA295CB" />
-            <Color x:Key="BzBorderColor">#17FFFFFF</Color>
-            <SolidColorBrush x:Key="BzBorderBrush" Color="#17FFFFFF" />
-            <Color x:Key="BzInputColor">#21FFFFFF</Color>
-            <SolidColorBrush x:Key="BzInputBrush" Color="#21FFFFFF" />
-            <Color x:Key="BzFieldColor">#12FFFFFF</Color>
-            <SolidColorBrush x:Key="BzFieldBrush" Color="#12FFFFFF" />
-            <Color x:Key="BzFieldReadonlyColor">#2E000000</Color>
-            <SolidColorBrush x:Key="BzFieldReadonlyBrush" Color="#2E000000" />
-            <Color x:Key="BzRingColor">#FF4C8BC5</Color>
-            <SolidColorBrush x:Key="BzRingBrush" Color="#FF4C8BC5" />
-            <Color x:Key="BzChart1Color">#FF5EACEB</Color>
-            <SolidColorBrush x:Key="BzChart1Brush" Color="#FF5EACEB" />
-            <Color x:Key="BzChart2Color">#FF3E88B5</Color>
-            <SolidColorBrush x:Key="BzChart2Brush" Color="#FF3E88B5" />
-            <Color x:Key="BzChart3Color">#FFA9D2E5</Color>
-            <SolidColorBrush x:Key="BzChart3Brush" Color="#FFA9D2E5" />
-            <Color x:Key="BzChart4Color">#FF466397</Color>
-            <SolidColorBrush x:Key="BzChart4Brush" Color="#FF466397" />
-            <Color x:Key="BzChart5Color">#FF7D8792</Color>
-            <SolidColorBrush x:Key="BzChart5Brush" Color="#FF7D8792" />
-            <Color x:Key="BzSidebarColor">#FF0D1522</Color>
-            <SolidColorBrush x:Key="BzSidebarBrush" Color="#FF0D1522" />
-            <Color x:Key="BzSidebarForegroundColor">#FFB2BFCE</Color>
-            <SolidColorBrush x:Key="BzSidebarForegroundBrush" Color="#FFB2BFCE" />
-            <Color x:Key="BzSidebarPrimaryColor">#FF5EACEB</Color>
-            <SolidColorBrush x:Key="BzSidebarPrimaryBrush" Color="#FF5EACEB" />
-            <Color x:Key="BzSidebarPrimaryForegroundColor">#FF07101C</Color>
-            <SolidColorBrush x:Key="BzSidebarPrimaryForegroundBrush" Color="#FF07101C" />
-            <Color x:Key="BzSidebarAccentColor">#FF1B273A</Color>
-            <SolidColorBrush x:Key="BzSidebarAccentBrush" Color="#FF1B273A" />
-            <Color x:Key="BzSidebarAccentForegroundColor">#FFF0F6FC</Color>
-            <SolidColorBrush x:Key="BzSidebarAccentForegroundBrush" Color="#FFF0F6FC" />
-            <Color x:Key="BzSidebarBorderColor">#12FFFFFF</Color>
-            <SolidColorBrush x:Key="BzSidebarBorderBrush" Color="#12FFFFFF" />
-            <Color x:Key="BzSidebarRingColor">#FF4C8BC5</Color>
-            <SolidColorBrush x:Key="BzSidebarRingBrush" Color="#FF4C8BC5" />
-            <Color x:Key="BzMetalFromColor">#FF235193</Color>
-            <SolidColorBrush x:Key="BzMetalFromBrush" Color="#FF235193" />
-            <Color x:Key="BzMetalMidColor">#FF317AB3</Color>
-            <SolidColorBrush x:Key="BzMetalMidBrush" Color="#FF317AB3" />
-            <Color x:Key="BzMetalToColor">#FF234077</Color>
-            <SolidColorBrush x:Key="BzMetalToBrush" Color="#FF234077" />
-            <Color x:Key="BzSky1Color">#59133555</Color>
-            <SolidColorBrush x:Key="BzSky1Brush" Color="#59133555" />
-            <Color x:Key="BzSky2Color">#40302749</Color>
-            <SolidColorBrush x:Key="BzSky2Brush" Color="#40302749" />
-            <Color x:Key="BzNeuSurfaceColor">#FF101724</Color>
-            <SolidColorBrush x:Key="BzNeuSurfaceBrush" Color="#FF101724" />
-            <Color x:Key="BzNeuLightColor">#B3293342</Color>
-            <SolidColorBrush x:Key="BzNeuLightBrush" Color="#B3293342" />
-            <Color x:Key="BzNeuDarkColor">#D9010309</Color>
-            <SolidColorBrush x:Key="BzNeuDarkBrush" Color="#D9010309" />
-            <Color x:Key="BzDeskColor">#FF0B121D</Color>
-            <SolidColorBrush x:Key="BzDeskBrush" Color="#FF0B121D" />
-            <LinearGradientBrush x:Key="BzMetalBrush" StartPoint="0,0" EndPoint="1,1">
-                <GradientStop Color="#FF235193" Offset="0" />
-                <GradientStop Color="#FF317AB3" Offset="0.5" />
-                <GradientStop Color="#FF234077" Offset="1" />
-            </LinearGradientBrush>
-            <SolidColorBrush x:Key="ApplicationPageBackgroundThemeBrush" Color="#FF101724" />
-            <SolidColorBrush x:Key="ButtonBackground" Color="#FF101724" />
-            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#FF1E2B42" />
-            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#FF1C2738" />
-            <SolidColorBrush x:Key="ButtonForeground" Color="#FFEAEFF5" />
-            <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#FFEAEFF5" />
-            <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#FFEAEFF5" />
-            <SolidColorBrush x:Key="ButtonBorderBrush" Color="#17FFFFFF" />
-            <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="#17FFFFFF" />
-            <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="#17FFFFFF" />
-            <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="#FF234077" />
-            <SolidColorBrush x:Key="AccentButtonForeground" Color="#FF07101C" />
-            <SolidColorBrush x:Key="AccentButtonForegroundPointerOver" Color="#FF07101C" />
-            <SolidColorBrush x:Key="AccentButtonForegroundPressed" Color="#FF07101C" />
-            <SolidColorBrush x:Key="NavigationViewDefaultPaneBackground" Color="#FF0D1522" />
-            <SolidColorBrush x:Key="NavigationViewExpandedPaneBackground" Color="#FF0D1522" />
-            <SolidColorBrush x:Key="NavigationViewContentBackground" Color="#FF101724" />
-            <LinearGradientBrush x:Key="AccentButtonBackground" StartPoint="0,0" EndPoint="1,1">
-                <GradientStop Color="#FF235193" Offset="0" />
-                <GradientStop Color="#FF317AB3" Offset="0.5" />
-                <GradientStop Color="#FF234077" Offset="1" />
-            </LinearGradientBrush>
-            <LinearGradientBrush x:Key="AccentButtonBackgroundPointerOver" StartPoint="0,0" EndPoint="1,1">
-                <GradientStop Color="#FF235193" Offset="0" />
-                <GradientStop Color="#FF317AB3" Offset="0.5" />
-                <GradientStop Color="#FF234077" Offset="1" />
-            </LinearGradientBrush>
-            <Color x:Key="SystemAccentColor">#FF5EACEB</Color>
-            <Color x:Key="SystemAccentColorLight1">#FF5EACEB</Color>
-            <Color x:Key="SystemAccentColorLight2">#FF5EACEB</Color>
-            <Color x:Key="SystemAccentColorLight3">#FF5EACEB</Color>
-            <Color x:Key="SystemAccentColorDark1">#FF5EACEB</Color>
-            <Color x:Key="SystemAccentColorDark2">#FF5EACEB</Color>
-            <Color x:Key="SystemAccentColorDark3">#FF5EACEB</Color>
+            <Color x:Key="BzPrimaryColor">#FF8FB7EA</Color>
+            <SolidColorBrush x:Key="BzPrimaryBrush" Color="#FF8FB7EA" />
+            <Color x:Key="BzPrimaryForegroundColor">#FF0C1F36</Color>
+            <SolidColorBrush x:Key="BzPrimaryForegroundBrush" Color="#FF0C1F36" />
+            <Color x:Key="BzAccentColor">#FF22344B</Color>
+            <SolidColorBrush x:Key="BzAccentBrush" Color="#FF22344B" />
+            <Color x:Key="BzAccentForegroundColor">#FFD3E3F7</Color>
+            <SolidColorBrush x:Key="BzAccentForegroundBrush" Color="#FFD3E3F7" />
+            <Color x:Key="BzHeroColor">#FF18304F</Color>
+            <SolidColorBrush x:Key="BzHeroBrush" Color="#FF18304F" />
+            <Color x:Key="BzHeroForegroundColor">#FFFFFFFF</Color>
+            <SolidColorBrush x:Key="BzHeroForegroundBrush" Color="#FFFFFFFF" />
+            <Color x:Key="BzHeroMutedColor">#FFC4D5EA</Color>
+            <SolidColorBrush x:Key="BzHeroMutedBrush" Color="#FFC4D5EA" />
+            <Color x:Key="BzHeroFillColor">#FF274E7F</Color>
+            <SolidColorBrush x:Key="BzHeroFillBrush" Color="#FF274E7F" />
+            <Color x:Key="BzHeroLineColor">#FF9CC2F0</Color>
+            <SolidColorBrush x:Key="BzHeroLineBrush" Color="#FF9CC2F0" />
+            <Color x:Key="BzDestructiveColor">#FFFF9C92</Color>
+            <SolidColorBrush x:Key="BzDestructiveBrush" Color="#FFFF9C92" />
+            <Color x:Key="BzDestructiveSoftColor">#FF431B19</Color>
+            <SolidColorBrush x:Key="BzDestructiveSoftBrush" Color="#FF431B19" />
+            <Color x:Key="BzSuccessColor">#FF7FD6A0</Color>
+            <SolidColorBrush x:Key="BzSuccessBrush" Color="#FF7FD6A0" />
+            <Color x:Key="BzSuccessSoftColor">#FF173425</Color>
+            <SolidColorBrush x:Key="BzSuccessSoftBrush" Color="#FF173425" />
+            <Color x:Key="BzWarningColor">#FFF0C36A</Color>
+            <SolidColorBrush x:Key="BzWarningBrush" Color="#FFF0C36A" />
+            <Color x:Key="BzWarningSoftColor">#FF3A2C10</Color>
+            <SolidColorBrush x:Key="BzWarningSoftBrush" Color="#FF3A2C10" />
+            <Color x:Key="BzInfoColor">#FF9CC2F0</Color>
+            <SolidColorBrush x:Key="BzInfoBrush" Color="#FF9CC2F0" />
+            <Color x:Key="BzInfoSoftColor">#FF22344B</Color>
+            <SolidColorBrush x:Key="BzInfoSoftBrush" Color="#FF22344B" />
+            <Color x:Key="BzNeutralColor">#FFB3BCC6</Color>
+            <SolidColorBrush x:Key="BzNeutralBrush" Color="#FFB3BCC6" />
+            <Color x:Key="BzNeutralSoftColor">#FF2A323C</Color>
+            <SolidColorBrush x:Key="BzNeutralSoftBrush" Color="#FF2A323C" />
+            <Color x:Key="BzChart1Color">#FF8FB7EA</Color>
+            <SolidColorBrush x:Key="BzChart1Brush" Color="#FF8FB7EA" />
+            <Color x:Key="BzChart2Color">#FF5F8CC6</Color>
+            <SolidColorBrush x:Key="BzChart2Brush" Color="#FF5F8CC6" />
+            <Color x:Key="BzChart3Color">#FF46678F</Color>
+            <SolidColorBrush x:Key="BzChart3Brush" Color="#FF46678F" />
+            <Color x:Key="BzChart4Color">#FFD3E3F7</Color>
+            <SolidColorBrush x:Key="BzChart4Brush" Color="#FFD3E3F7" />
+            <Color x:Key="BzChart5Color">#FF6F7B88</Color>
+            <SolidColorBrush x:Key="BzChart5Brush" Color="#FF6F7B88" />
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
-    <x:Double x:Key="BzRadiusBase">14.4</x:Double>
-    <x:Double x:Key="BzRadiusSm">10.4</x:Double>
-    <x:Double x:Key="BzRadiusMd">12.4</x:Double>
-    <x:Double x:Key="BzRadiusLg">14.4</x:Double>
-    <x:Double x:Key="BzRadiusXl">18.4</x:Double>
-    <x:Double x:Key="BzRadiusXxl">22.4</x:Double>
-    <x:Double x:Key="BzRadiusField">16</x:Double>
-    <x:Double x:Key="BzRadiusPill">999</x:Double>
-    <CornerRadius x:Key="BzCornerRadius">14.4</CornerRadius>
-    <CornerRadius x:Key="BzCornerRadiusPill">999</CornerRadius>
-    <x:Double x:Key="BzSpaceXs">4</x:Double>
-    <x:Double x:Key="BzSpaceSm">8</x:Double>
-    <x:Double x:Key="BzSpaceMd">12</x:Double>
-    <x:Double x:Key="BzSpaceLg">16</x:Double>
-    <x:Double x:Key="BzSpaceXl">24</x:Double>
-    <x:Double x:Key="BzSpaceXxl">32</x:Double>
-    <x:Double x:Key="BzFontSizeCaption">12</x:Double>
-    <x:Double x:Key="BzFontSizeFootnote">13</x:Double>
-    <x:Double x:Key="BzFontSizeBody">15</x:Double>
-    <x:Double x:Key="BzFontSizeCallout">16</x:Double>
-    <x:Double x:Key="BzFontSizeTitle3">20</x:Double>
-    <x:Double x:Key="BzFontSizeTitle2">24</x:Double>
-    <x:Double x:Key="BzFontSizeTitle1">30</x:Double>
-    <x:Double x:Key="BzFontSizeHero">40</x:Double>
-    <FontFamily x:Key="BzDisplayFont">ms-appx:///Assets/Fonts/bricolage_grotesque.ttf#Bricolage Grotesque</FontFamily>
-    <FontFamily x:Key="BzSansFont">ms-appx:///Assets/Fonts/inter.ttf#Inter</FontFamily>
-    <FontFamily x:Key="BzMonoFont">JetBrains Mono</FontFamily>
+    <!-- WinUI's own controls take their accent from these. -->
+    <Color x:Key="SystemAccentColor">#FF2C568A</Color>
+    <Color x:Key="SystemAccentColorLight1">#FF5C8AC2</Color>
+    <Color x:Key="SystemAccentColorLight2">#FF8FB7EA</Color>
+    <Color x:Key="SystemAccentColorLight3">#FFB5D0F2</Color>
+    <Color x:Key="SystemAccentColorDark1">#FF2C568A</Color>
+    <Color x:Key="SystemAccentColorDark2">#FF234A7A</Color>
+    <Color x:Key="SystemAccentColorDark3">#FF1D3C63</Color>
 </ResourceDictionary>

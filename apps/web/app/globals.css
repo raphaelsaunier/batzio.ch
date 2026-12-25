@@ -40,15 +40,13 @@
 }
 
 /*
- * Batzio — metallic blue, but friendly.
- * Steel/cobalt primary on airy sky-tinted silver, with a few cheerful accents
- * (sun, mint, coral, lilac) reserved for moments of delight.
+ * Steel blue on quiet greys, white surfaces without shadows, one deep blue panel for the money.
+ * The coin is the only ornament.
  */
 @theme inline {
   --font-heading: var(--font-display);
   --font-sans: var(--font-sans);
   --font-display: var(--font-display);
-  --font-brand: var(--font-brand);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -67,14 +65,22 @@
   --color-field: var(--field);
   --color-field-readonly: var(--field-readonly);
   --color-border: var(--border);
+  --color-hero: var(--hero);
+  --color-hero-foreground: var(--hero-foreground);
+  --color-hero-muted: var(--hero-muted);
+  --color-hero-fill: var(--hero-fill);
+  --color-hero-line: var(--hero-line);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-soft: var(--destructive-soft);
   --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
   --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
   --color-info: var(--info);
-  --color-sun: var(--sun);
-  --color-mint: var(--mint);
-  --color-coral: var(--coral);
-  --color-lilac: var(--lilac);
+  --color-info-soft: var(--info-soft);
+  --color-neutral: var(--neutral);
+  --color-neutral-soft: var(--neutral-soft);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
@@ -93,26 +99,15 @@
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
-  --shadow-soft: var(--shadow-soft);
-  --animate-float: float 6s ease-in-out infinite;
-  --animate-wiggle: wiggle 0.6s ease-in-out;
-  --animate-pop: pop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+  --radius-2xl: var(--radius-card);
+  --radius-3xl: calc(var(--radius) * 2.4);
+  --radius-4xl: calc(var(--radius) * 2.8);
+  --shadow-float: var(--shadow-float);
+  --shadow-paper: var(--shadow-paper);
+  --animate-coin: coin 1.6s linear infinite;
 
-  @keyframes float {
-    0%, 100% { transform: translateY(0) rotate(-2deg); }
-    50% { transform: translateY(-6px) rotate(2deg); }
-  }
-  @keyframes wiggle {
-    0%, 100% { transform: rotate(0deg); }
-    25% { transform: rotate(-8deg); }
-    75% { transform: rotate(8deg); }
-  }
-  @keyframes pop {
-    0% { transform: scale(0.85); opacity: 0; }
-    100% { transform: scale(1); opacity: 1; }
+  @keyframes coin {
+    to { transform: rotateY(360deg); }
   }
 }
 
@@ -127,10 +122,6 @@
   body {
     @apply bg-background text-foreground antialiased;
     margin: 0;
-    background-image:
-      radial-gradient(60rem 30rem at 85% -10%, var(--sky-1), transparent 60%),
-      radial-gradient(40rem 24rem at -5% 0%, var(--sky-2), transparent 60%);
-    background-attachment: fixed;
   }
   h1, h2, h3, .font-display {
     font-family: var(--font-display), var(--font-sans), system-ui, sans-serif;
@@ -141,7 +132,7 @@
     cursor: pointer;
   }
   ::selection {
-    background: oklch(0.8 0.08 245 / 45%);
+    background: color-mix(in oklab, var(--hero-line) 45%, transparent);
   }
   /*
    * ui-sdk popups render in place, in the browser's top layer, so they would inherit the text
@@ -164,57 +155,16 @@
 }
 
 @layer utilities {
-  /* Brushed-metal gradient for brand surfaces. */
-  .bg-metal {
-    background-image:
-      linear-gradient(180deg, oklch(1 0 0 / 18%), transparent 45%),
-      linear-gradient(135deg, var(--metal-from) 0%, var(--metal-mid) 50%, var(--metal-to) 100%);
-  }
-  /* Today hero: soft metallic sky with a faint Swiss cross pattern. */
-  .bg-hero {
-    background-color: var(--card);
-    background-image:
-      radial-gradient(120% 90% at 0% 0%, oklch(0.93 0.04 245 / 70%), transparent 60%),
-      radial-gradient(80% 70% at 100% 100%, oklch(0.9 0.05 230 / 45%), transparent 65%),
-      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='44' viewBox='0 0 44 44'%3E%3Cpath d='M20 16h4v4h4v4h-4v4h-4v-4h-4v-4h4z' fill='%237aa3cf' fill-opacity='.10'/%3E%3C/svg%3E");
-  }
-  .bg-hero {
-    @variant dark {
-      background-image:
-        radial-gradient(120% 90% at 0% 0%, oklch(0.35 0.06 250 / 60%), transparent 60%),
-        radial-gradient(80% 70% at 100% 100%, oklch(0.3 0.05 230 / 50%), transparent 65%),
-        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='44' height='44' viewBox='0 0 44 44'%3E%3Cpath d='M20 16h4v4h4v4h-4v4h-4v-4h-4v-4h4z' fill='%239cc0e4' fill-opacity='.07'/%3E%3C/svg%3E");
-    }
-  }
   .capitalize-first::first-letter {
     text-transform: uppercase;
-  }
-  .text-metal {
-    background-image: linear-gradient(120deg, var(--metal-from), var(--metal-mid) 50%, var(--metal-to));
-    background-clip: text;
-    -webkit-background-clip: text;
-    color: transparent;
   }
   .num {
     font-variant-numeric: tabular-nums;
     font-feature-settings: "tnum";
   }
-  .shadow-soft {
-    box-shadow: var(--shadow-soft);
-  }
-  /* A tilted "sticker" label for playful highlights. */
-  .sticker {
-    @apply inline-flex items-center gap-1.5 rounded-full border bg-card px-3 py-1 text-xs font-semibold shadow-soft;
-  }
-  .lift {
-    @apply transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md;
-  }
-  .doodle-underline {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 8'%3E%3Cpath d='M1 5.5c18-4 37-4 57-1.5S99 7 119 2' fill='none' stroke='%237aa3cf' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E");
-    background-repeat: no-repeat;
-    background-position: 0 100%;
-    background-size: 100% 0.35em;
-    padding-bottom: 0.12em;
+  /* A small label above a section title. */
+  .kicker {
+    @apply inline-flex items-center gap-1.5 rounded-full bg-accent px-3 py-1 text-sm font-semibold text-accent-foreground;
   }
 }
 
@@ -378,11 +328,8 @@
 
 /* --------------------------------------------------------------- fields */
 /*
- * Form fields stay flat (neumorphism is for pages, cards and buttons): a shade
- * lighter than their surroundings while editable, sunk back with a darker fill
- * and no outline when read-only. Squircle corners where corner-shape works;
- * elsewhere the same radius is a pill at the default height and a soft corner
- * on textareas.
+ * A shade lighter than their surroundings while editable, sunk back with a darker fill and no
+ * outline when read-only.
  */
 @layer components {
   .field {
@@ -390,11 +337,6 @@
     border-radius: var(--radius-field);
     background-color: var(--field);
     box-shadow: none;
-  }
-  @supports (corner-shape: squircle) {
-    .field {
-      corner-shape: squircle;
-    }
   }
   .field:is(:disabled, [readonly], [aria-readonly="true"], [data-disabled]),
   .field:has(> :disabled, > [readonly]) {
@@ -405,153 +347,62 @@
   }
 }
 
-/* ------------------------------------------------------- neumorphic kit */
+/* ------------------------------------------------------------- surfaces */
 @layer components {
-  .neu-card {
-    border-radius: calc(var(--radius) + 6px);
-    background: var(--neu-surface);
-    box-shadow: var(--neu-raised);
+  .panel {
+    border-radius: var(--radius-card);
+    background: var(--card);
+    color: var(--card-foreground);
   }
-  .neu-panel {
+  .float-panel {
     border-radius: calc(var(--radius) + 4px);
-    background: var(--neu-surface);
-    box-shadow: var(--neu-raised), 0 24px 48px -24px oklch(0.3 0.06 255 / 35%);
-    border: 1px solid oklch(1 0 0 / 50%);
+    background: var(--popover);
+    box-shadow: var(--shadow-float);
   }
-  .neu-panel {
-    @variant dark {
-      border-color: oklch(1 0 0 / 6%);
-    }
+  .float-bar {
+    border-radius: calc(var(--radius) + 6px);
+    background: var(--popover);
+    box-shadow: var(--shadow-float);
   }
-  .neu-toolbar {
-    border-radius: 999px;
-    background: color-mix(in oklch, var(--neu-surface) 88%, transparent);
-    backdrop-filter: blur(10px);
-    box-shadow: var(--neu-raised), 0 18px 40px -20px oklch(0.3 0.08 255 / 45%);
-  }
-  .neu-button {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    height: 2.25rem;
-    padding: 0 0.95rem;
-    border-radius: 999px;
-    font-size: 0.85rem;
-    font-weight: 600;
-    color: var(--foreground);
-    background: var(--neu-surface);
-    box-shadow: var(--neu-raised-sm);
-    transition:
-      box-shadow 0.18s ease,
-      transform 0.12s ease;
-  }
-  .neu-button svg {
-    width: 1rem;
-    height: 1rem;
-  }
-  .neu-button:hover {
-    box-shadow: var(--neu-raised);
-  }
-  .neu-button:active,
-  .neu-button[aria-pressed="true"] {
-    box-shadow: var(--neu-pressed);
-    transform: translateY(1px);
-  }
-  .neu-button:disabled {
-    opacity: 0.55;
-    pointer-events: none;
-  }
-  /* The primary button is a minted metal coin: bevelled, lit from above. */
-  .neu-button-primary {
-    color: white;
-    background-image:
-      linear-gradient(180deg, oklch(1 0 0 / 28%), transparent 48%),
-      linear-gradient(135deg, var(--metal-from), var(--metal-mid) 55%, var(--metal-to));
-    box-shadow:
-      var(--neu-raised-sm),
-      inset 0 1px 0 oklch(1 0 0 / 45%),
-      inset 0 -2px 3px oklch(0.2 0.08 260 / 35%);
-    text-shadow: 0 1px 1px oklch(0.2 0.08 260 / 45%);
-  }
-  .neu-button-primary:active {
-    box-shadow:
-      inset 0 2px 6px oklch(0.15 0.08 260 / 55%),
-      inset 0 -1px 0 oklch(1 0 0 / 25%);
-  }
-  .neu-chip {
+  /* Small tools beside the paper: order, remove, VAT, add a row. */
+  .sheet-tool {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 0.25rem;
-    height: 1.6rem;
-    min-width: 1.6rem;
-    border-radius: 0.55rem;
-    font-size: 0.7rem;
+    height: 1.75rem;
+    min-width: 1.75rem;
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    font-size: 0.75rem;
     font-weight: 600;
     color: var(--muted-foreground);
-    background: var(--neu-surface);
-    box-shadow: var(--neu-raised-sm);
+    background: var(--card);
     transition:
-      box-shadow 0.15s ease,
+      background 0.15s ease,
       color 0.15s ease;
   }
-  .neu-chip svg {
-    width: 0.8rem;
-    height: 0.8rem;
+  .sheet-tool svg {
+    width: 0.85rem;
+    height: 0.85rem;
   }
-  .neu-chip:hover {
+  .sheet-tool:hover {
     color: var(--foreground);
+    background: var(--muted);
   }
-  .neu-chip:active,
-  .neu-chip-on {
-    box-shadow: var(--neu-pressed);
-    color: var(--primary);
+  .sheet-tool-on {
+    border-color: transparent;
+    color: var(--accent-foreground);
+    background: var(--accent);
   }
-  .neu-chip:disabled {
+  .sheet-tool:disabled {
     opacity: 0.35;
   }
 
-  /* ----------------------------------------------- the desk and the paper */
-  .desk {
-    background-color: var(--desk);
-    background-image:
-      radial-gradient(120% 80% at 50% 0%, oklch(1 0 0 / 55%), transparent 70%),
-      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .42 0 0 0 0 .55 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
-  }
-  .desk {
-    @variant dark {
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .6 0 0 0 0 .7 0 0 0 0 .9 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
-    }
-  }
-  /* Paper: bright, faintly textured, resting on the desk with a soft contact shadow and lifted corners. */
+  /* ------------------------------------------------------------ the paper */
   .paper {
-    background-color: #fffefb;
-    background-image:
-      linear-gradient(180deg, oklch(1 0 0 / 90%), transparent 12%),
-      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.4' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .48 0 0 0 0 .42 0 0 0 .045 0'/%3E%3C/filter%3E%3Crect width='200' height='200' filter='url(%23p)'/%3E%3C/svg%3E");
-    box-shadow:
-      0 0 0 0.5px oklch(0.4 0.03 250 / 12%),
-      0 1px 1px oklch(0.3 0.05 250 / 8%),
-      0 3px 6px -1px oklch(0.3 0.06 250 / 10%),
-      0 18px 36px -12px oklch(0.25 0.07 255 / 28%);
-  }
-  .paper::before,
-  .paper::after {
-    content: "";
-    position: absolute;
-    z-index: -1;
-    bottom: 10px;
-    width: 45%;
-    height: 18%;
-    box-shadow: 0 16px 14px oklch(0.25 0.06 255 / 22%);
-  }
-  .paper::before {
-    left: 12px;
-    transform: rotate(-2.5deg);
-  }
-  .paper::after {
-    right: 12px;
-    transform: rotate(2.5deg);
+    background: white;
+    box-shadow: var(--shadow-paper);
   }
   .sheet {
     font-family: Helvetica, "Helvetica Neue", Arial, sans-serif;
@@ -652,9 +503,8 @@
     font-family: var(--font-sans);
     font-size: 11px;
     font-weight: 600;
-    color: var(--primary);
-    background: var(--neu-surface);
-    box-shadow: var(--neu-raised-sm);
+    color: var(--accent-foreground);
+    background: var(--accent);
     opacity: 0;
     pointer-events: none;
     transition: opacity 0.15s ease;
@@ -685,7 +535,7 @@
     flex-direction: column;
     align-items: flex-start;
   }
-  .sheet-gutter .neu-chip {
+  .sheet-gutter .sheet-tool {
     height: 1.35rem;
     min-width: 1.35rem;
     font-size: 0.62rem;
@@ -782,13 +632,15 @@
   :root {
     color-scheme: light;
   }
-  body {
+  body,
+  [data-slot="sidebar-wrapper"],
+  [data-slot="sidebar-inset"] {
     background: white !important;
   }
   [data-slot="sidebar"],
   [data-slot="sidebar-inset"] > header,
   [data-slot="toast-region"],
-  .neu-toolbar,
+  .float-bar,
   .print-hidden {
     display: none !important;
   }
@@ -799,11 +651,11 @@
     display: table-header-group;
   }
   tr,
-  .neu-card {
+  .panel {
     break-inside: avoid;
   }
   [data-slot="card"],
-  .neu-card {
+  .panel {
     box-shadow: none !important;
     border: 1px solid #ddd;
     background: white !important;

@@ -23,11 +23,18 @@ final class BatziModel {
     var uploading = false
     var threads: [ThreadSummary] = []
 
+    /// What is typed under "Tell Batzio", and what Batzio would do with it.
+    var draft = ""
+    var plan: QuickPlan?
+    var running = false
+
     func reset() {
         messages = []
         threadId = nil
         attachments = []
         working = false
+        draft = ""
+        plan = nil
     }
 
     func newChat() { reset() }
@@ -46,6 +53,56 @@ final class BatziModel {
     func loadThreads() async {
         guard let app else { return }
         threads = (try? await app.api.get("/app/threads")) ?? []
+    }
+
+    // MARK: Tell Batzio
+
+    var canSubmit: Bool {
+        !working && !running && !(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty)
+    }
+
+    /// Looks for something Batzio can do at once with the sentence. Within a
+    /// conversation the words are for Batzi.
+    func suggest() async {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let talking = !messages.isEmpty && app?.bootstrap?.agent ?? false
+        guard let app, text.count >= 3, attachments.isEmpty, !talking else { plan = nil; return }
+        try? await Task.sleep(for: .milliseconds(300))
+        guard !Task.isCancelled else { return }
+        let found = try? await app.api.send("POST", "/app/quick/plan", body: ["text": text]) as QuickPlan?
+        if !Task.isCancelled { plan = found }
+    }
+
+    /// Runs the plan's main action, or else asks Batzi.
+    func submit() {
+        guard canSubmit else { return }
+        if let action = plan?.actions.first(where: { $0.primary ?? false }) ?? plan?.actions.first { run(action) } else { ask() }
+    }
+
+    func ask() {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        draft = ""
+        plan = nil
+        app?.openBatzi()
+        Task { await send(text) }
+    }
+
+    func run(_ action: QuickAction) {
+        guard let app else { return }
+        Task {
+            running = true
+            defer { running = false }
+            do {
+                let outcome: QuickOutcome = try await app.api.send("POST", "/app/quick/run", body: ["text": draft, "actionId": action.id])
+                app.toast(outcome.message)
+                draft = ""
+                plan = nil
+                app.changed()
+                if let record = outcome.record { app.open(record) }
+            } catch {
+                app.report(error)
+            }
+        }
     }
 
     /// Uploads files to attach to the next message.
@@ -79,6 +136,11 @@ final class BatziModel {
         await stream(AgentRequest(threadId: threadId, confirm: .init(toolUseId: tool.id, approve: approve)))
     }
 
+    static func unavailable(onDevice: Bool) -> String {
+        onDevice ? L("Batzi needs an internet connection. On this device, quick sentences and file drops still work.")
+            : L("Batzi needs an Anthropic API key on the server before it can chat. Quick sentences and file drops still work.")
+    }
+
     private func stream(_ request: AgentRequest) async {
         guard let app else { return }
         working = true
@@ -99,9 +161,7 @@ final class BatziModel {
                     if let i = messages[index].tools.firstIndex(where: { $0.id == outcome.id }) { messages[index].tools[i] = outcome } else { messages[index].tools.append(outcome) }
                 case .done(let refused): messages[index].refused = refused
                 case .error(let message):
-                    messages[index].text += message != "no_agent" ? message
-                        : app.prefs.isOnDevice ? L("Batzi needs an internet connection. On this device, quick sentences and file drops still work.")
-                        : L("Batzi needs an Anthropic API key on the server before it can chat. Quick sentences and file drops still work.")
+                    messages[index].text += message == "no_agent" ? Self.unavailable(onDevice: app.prefs.isOnDevice) : message
                 }
             }
         } catch {

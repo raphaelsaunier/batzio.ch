@@ -84,11 +84,11 @@ export function CommandMenu({ tenant, sections }: { tenant: string; sections: Na
     <>
       <Button
         variant="outline"
-        className="h-8 w-full max-w-72 justify-start gap-2 bg-muted/40 px-2.5 text-muted-foreground shadow-none sm:w-72"
+        className="w-full max-w-80 min-w-0 shrink justify-start border-transparent px-3 font-normal text-muted-foreground sm:w-80"
         onClick={() => setOpen(true)}
       >
         <Search className="size-4" />
-        <span className="flex-1 text-left text-sm">{t("Search or jump to…")}</span>
+        <span className="flex-1 truncate text-left text-sm">{t("Search or jump to…")}</span>
         <Kbd className="hidden sm:inline-flex">⌘K</Kbd>
       </Button>
       <CommandDialog

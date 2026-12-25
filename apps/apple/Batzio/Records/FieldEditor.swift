@@ -12,9 +12,9 @@ struct FieldEditor: View {
         VStack(alignment: .leading, spacing: 4) {
             control
             if let description = field.description, field.type != .boolean {
-                Text(description).font(.bzBody(12)).foregroundStyle(.secondary)
+                Text(description).font(.footnote).foregroundStyle(.secondary)
             }
-            if let error { Text(error).font(.bzBody(12)).foregroundStyle(Color.bzDestructive) }
+            if let error { Text(error).font(.footnote).foregroundStyle(Color.bzDestructive) }
         }
     }
 
@@ -39,10 +39,13 @@ struct FieldEditor: View {
             TagsField(field: field, value: $value, labels: labels) { title }
         case .text:
             VStack(alignment: .leading, spacing: 4) {
-                title.font(.bzBody(13, weight: .medium))
-                TextField(field.placeholder ?? "", text: stringBinding, axis: .vertical)
+                title
+                TextField(field.label, text: stringBinding, prompt: prompt, axis: .vertical)
+                    .labelsHidden()
                     .lineLimit(3...10)
+                    #if os(macOS)
                     .textFieldStyle(.roundedBorder)
+                    #endif
             }
         case .int, .decimal, .money, .percent:
             LabeledContent {
@@ -52,15 +55,30 @@ struct FieldEditor: View {
             EmptyView()
         default:
             LabeledContent {
-                TextField(field.placeholder ?? "", text: stringBinding)
-                    .multilineTextAlignment(.trailing)
+                TextField(field.label, text: stringBinding, prompt: prompt)
+                    .inlineField(width: 300)
                     .modifier(KeyboardFor(type: field.type))
             } label: { title }
         }
     }
 
+    /// Without one, the phone would show the label a second time.
+    private var prompt: Text { Text(field.placeholder ?? "") }
+
     private var stringBinding: Binding<String> {
         Binding(get: { value?.displayText ?? "" }, set: { value = $0.isEmpty ? .null : .string($0) })
+    }
+}
+
+private extension View {
+    /// A value typed at the end of its row; on the Mac with the box a field has there.
+    func inlineField(width: CGFloat) -> some View {
+        labelsHidden()
+            .multilineTextAlignment(.trailing)
+            #if os(macOS)
+            .textFieldStyle(.roundedBorder)
+            .frame(maxWidth: width)
+            #endif
     }
 }
 
@@ -82,11 +100,10 @@ private struct NumberField: View {
     @State private var text = ""
 
     var body: some View {
-        TextField("0", text: $text)
-            .multilineTextAlignment(.trailing)
+        TextField(field.label, text: $text, prompt: Text("0"))
             .numericKeyboard()
-            .font(.bzNumber())
-            .frame(maxWidth: 180)
+            .monospacedDigit()
+            .inlineField(width: 140)
             .onAppear { text = format(value) }
             .onChange(of: value) { if parse(text) != value?.double { text = format(value) } }
             .onChange(of: text) {
@@ -119,12 +136,14 @@ private struct DateField<Title: View>: View {
                     title()
                 }
                 if !(field.required ?? false) {
-                    Button { value = .null } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }.buttonStyle(.plain)
+                    Button { value = .null } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary).hitArea(12) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(L("Clear"))
                 }
             }
         } else {
             LabeledContent {
-                Button(L("Set date")) { value = .string(Fmt.isoString(Date())) }.buttonStyle(.neuCompact)
+                Button(L("Set date")) { value = .string(Fmt.isoString(Date())) }.buttonStyle(.tinted)
             } label: { title() }
         }
     }
@@ -151,6 +170,7 @@ struct RefField<Title: View>: View {
                         .lineLimit(1)
                     Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(.secondary)
                 }
+                .hitArea(12)
             }
             .buttonStyle(.plain)
         } label: { title() }
@@ -175,18 +195,21 @@ private struct TagsField<Title: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            title().font(.bzBody(13, weight: .medium))
+            title()
             FlowLayout(spacing: 6) {
                 ForEach(ids, id: \.self) { id in
-                    HStack(spacing: 4) {
-                        Text(known[String(id)] ?? labels[String(id)] ?? "#\(id)")
-                        Button { value = .array(ids.filter { $0 != id }.map { .number(Double($0)) }) } label: { Image(systemName: "xmark") }.buttonStyle(.plain)
+                    Button { value = .array(ids.filter { $0 != id }.map { .number(Double($0)) }) } label: {
+                        HStack(spacing: 6) {
+                            Text(known[String(id)] ?? labels[String(id)] ?? "#\(id)")
+                            Image(systemName: "xmark").imageScale(.small)
+                        }
                     }
-                    .font(.bzBody(12))
-                    .padding(.horizontal, 8).padding(.vertical, 4)
-                    .background(Capsule().fill(Color.bzSecondary))
+                    .buttonStyle(.tinted)
+                    .accessibilityHint(L("Remove"))
                 }
-                Button { picking = true } label: { Image(systemName: "plus") }.buttonStyle(.neuCompact)
+                Button { picking = true } label: { Image(systemName: "plus") }
+                    .buttonStyle(.tinted)
+                    .accessibilityLabel(L("Choose…"))
             }
         }
         .sheet(isPresented: $picking) {
@@ -217,7 +240,7 @@ struct RefPicker: View {
                     Button(L("None")) { onPick(nil); dismiss() }.foregroundStyle(.secondary)
                 }
                 ForEach(options) { o in
-                    Button { onPick(o); dismiss() } label: { Text(o.label).frame(maxWidth: .infinity, alignment: .leading) }
+                    Button { onPick(o); dismiss() } label: { Text(o.label).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect) }
                         .buttonStyle(.plain)
                 }
                 if !loading && options.isEmpty { Text(L("Nothing found")).foregroundStyle(.secondary) }

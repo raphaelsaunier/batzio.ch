@@ -53,9 +53,9 @@ export function ChildrenEditor({
     f.type === "money" || f.type === "decimal" || f.type === "percent" ? "w-28" : f.type === "ref" ? "min-w-48" : "min-w-40";
 
   return (
-    <div className="overflow-x-auto rounded-xl border bg-card">
+    <div className="panel overflow-x-auto">
       <table className="w-full text-sm max-sm:block">
-        <thead className="max-sm:hidden bg-muted/50 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+        <thead className="max-sm:hidden text-[0.8125rem] font-medium text-muted-foreground">
           <tr>
             <th className="w-8 px-2 py-2" />
             {columns.map((f) => (
@@ -127,7 +127,7 @@ export function ChildrenEditor({
           )}
         </tbody>
       </table>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t bg-muted/20 px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t px-3 py-2">
         {!disabled ? (
           <Button type="button" variant="outline" size="sm" onClick={() => onChange([...rows, { _key: newKey() }])}>
             <Plus /> {t("Add line")}

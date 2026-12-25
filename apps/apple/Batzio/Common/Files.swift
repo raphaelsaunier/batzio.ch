@@ -27,30 +27,19 @@ struct DownloadButton<Label: View>: View {
     let path: String
     var query: [String: String?] = [:]
     @ViewBuilder let label: () -> Label
-    @State private var file: LocalFile?
     @State private var busy = false
 
     var body: some View {
         Button {
             Task {
                 busy = true
-                defer { busy = false }
-                do {
-                    let d = try await app.api.download(path, query: query)
-                    file = try LocalFile.write(d.data, name: d.filename)
-                    #if os(macOS)
-                    NSWorkspace.shared.open(file!.url)
-                    file = nil
-                    #endif
-                } catch {
-                    app.report(error)
-                }
+                await app.preview(path, query: query)
+                busy = false
             }
         } label: {
             if busy { ProgressView().controlSize(.small) } else { label() }
         }
         .disabled(busy)
-        .sheet(item: $file) { f in FileSheet(file: f) }
     }
 }
 
@@ -60,25 +49,96 @@ struct FileSheet: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                if file.isPDF {
-                    PDFKitView(url: file.url)
-                } else {
-                    #if os(macOS)
-                    EmptyState(title: file.url.lastPathComponent)
-                    #else
-                    QuickLookView(url: file.url)
-                    #endif
+            FilePreview(file: file)
+                .navigationTitle(file.url.lastPathComponent)
+                .inlineTitle()
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button(L("Close")) { dismiss() } }
+                    ToolbarItem(placement: .bzTrailing) { ShareLink(item: file.url) }
                 }
-            }
-            .navigationTitle(file.url.lastPathComponent)
-            .inlineTitle()
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(L("Close")) { dismiss() } }
-                ToolbarItem(placement: .bzTrailing) { ShareLink(item: file.url) }
-            }
         }
         .sheetFrame()
+    }
+}
+
+/// Whatever the system can show of a file.
+struct FilePreview: View {
+    let file: LocalFile
+
+    var body: some View {
+        if file.isPDF {
+            PDFKitView(url: file.url).ignoresSafeArea(edges: .bottom)
+        } else {
+            #if os(macOS)
+            EmptyState(title: file.url.lastPathComponent)
+            #else
+            QuickLookView(url: file.url).ignoresSafeArea(edges: .bottom)
+            #endif
+        }
+    }
+}
+
+/// A record's PDF as sheets of paper lying on the page. Paper stays white in dark mode.
+struct PaperView: View {
+    @Environment(AppModel.self) private var app
+    let path: String
+    /// Changes when the record does, so the paper is printed again.
+    let version: String
+    @Binding var file: LocalFile?
+    @State private var pages: [CGImage] = []
+    @State private var failed = false
+
+    var body: some View {
+        VStack(spacing: 20) {
+            if pages.isEmpty, !failed {
+                sheet { ProgressView() }.aspectRatio(210 / 297, contentMode: .fit)
+            }
+            ForEach(pages.indices, id: \.self) { i in
+                sheet { Image(decorative: pages[i], scale: 1).resizable() }
+                    .aspectRatio(CGFloat(pages[i].width) / CGFloat(pages[i].height), contentMode: .fit)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("PDF")
+        .task(id: version) {
+            do {
+                let d = try await app.api.download(path)
+                let printed = try LocalFile.write(d.data, name: d.filename)
+                pages = await Self.render(printed.url)
+                file = printed
+                failed = pages.isEmpty
+            } catch is CancellationError {
+            } catch {
+                failed = true
+                app.report(error)
+            }
+        }
+    }
+
+    private func sheet(@ViewBuilder content: () -> some View) -> some View {
+        ZStack {
+            Color.white
+            content()
+        }
+        .compositingGroup()
+        .shadow(color: .black.opacity(0.14), radius: 8, y: 1)
+    }
+
+    /// Sharp enough for the widest sheet on a 2x screen.
+    @concurrent private static func render(_ url: URL) async -> [CGImage] {
+        guard let document = CGPDFDocument(url as CFURL) else { return [] }
+        return (1...max(document.numberOfPages, 1)).compactMap { number in
+            guard let page = document.page(at: number) else { return nil }
+            let box = page.getBoxRect(.mediaBox)
+            let scale: CGFloat = 2.4
+            guard let context = CGContext(data: nil, width: Int(box.width * scale), height: Int(box.height * scale), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+            context.setFillColor(CGColor(gray: 1, alpha: 1))
+            context.fill(CGRect(x: 0, y: 0, width: context.width, height: context.height))
+            context.scaleBy(x: scale, y: scale)
+            context.translateBy(x: -box.minX, y: -box.minY)
+            context.drawPDFPage(page)
+            return context.makeImage()
+        }
     }
 }
 

@@ -24,24 +24,3 @@ public extension Color {
         #endif
     }
 }
-
-public struct BZShadowLayer: Sendable {
-    public let x: CGFloat
-    public let y: CGFloat
-    /// CSS blur radius; SwiftUI's radius is roughly half of it.
-    public let blur: CGFloat
-    public let color: Color
-    public init(x: CGFloat, y: CGFloat, blur: CGFloat, color: Color) {
-        self.x = x
-        self.y = y
-        self.blur = blur
-        self.color = color
-    }
-}
-
-public struct BZShadowSet: Sendable {
-    public let inset: Bool
-    public let light: [BZShadowLayer]
-    public let dark: [BZShadowLayer]
-    public func layers(_ scheme: ColorScheme) -> [BZShadowLayer] { scheme == .dark ? dark : light }
-}

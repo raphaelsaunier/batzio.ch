@@ -6,7 +6,7 @@ import { getT } from "@/lib/i18n/server";
 export async function ExperimentBanner({ className }: { className?: string }) {
   const t = await getT();
   return (
-    <div role="note" className={cn("border-warning/30 bg-warning/15 text-[color-mix(in_oklch,var(--warning),black_45%)] dark:text-warning border-b px-4 py-1.5 text-center text-xs leading-5", className)}>
+    <div role="note" className={cn("bg-warning-soft text-warning px-4 py-1.5 text-center text-xs leading-5 print:hidden", className)}>
       <FlaskConical className="mr-1.5 inline size-3.5 -translate-y-px" aria-hidden />
       <strong className="font-semibold">{t("Batzio is a vibe-coding experiment.")}</strong> {t("Don’t use it for real data — and please don’t sue us.")}
     </div>

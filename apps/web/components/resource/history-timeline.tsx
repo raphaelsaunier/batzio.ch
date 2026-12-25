@@ -71,8 +71,9 @@ function UndoButton({ tenant, entry }: { tenant: string; entry: HistoryEntry }) 
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>{t("Cancel")}</AlertDialogCancel>
-          <AlertDialogAction onClick={undo}>{t("Undo")}</AlertDialogAction>
+          {/* Not Cancel and Undo: French and Italian have one word for both. */}
+          <AlertDialogCancel>{t("No")}</AlertDialogCancel>
+          <AlertDialogAction onClick={undo}>{t("Yes")}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
@@ -92,8 +93,8 @@ function Entry({ tenant, entry, last }: { tenant: string; entry: HistoryEntry; l
           render={
             <span
               className={cn(
-                "relative flex size-8 shrink-0 items-center justify-center rounded-full border",
-                entry.actor.automated ? "bg-primary/10 text-primary border-primary/20" : "bg-card text-muted-foreground",
+                "relative flex size-8 shrink-0 items-center justify-center rounded-full",
+                entry.actor.automated ? "bg-accent text-primary border-transparent" : "bg-card text-muted-foreground",
               )}
             />
           }
@@ -135,7 +136,7 @@ function Entry({ tenant, entry, last }: { tenant: string; entry: HistoryEntry; l
             </Tooltip>
           )}
         </div>
-        {shown.length > 0 && <ul className="bg-muted/40 space-y-1 rounded-lg border p-3">{shown.map((c, i) => <Change key={`${c.field}-${i}`} change={c} />)}</ul>}
+        {shown.length > 0 && <ul className="bg-card space-y-1 rounded-lg p-4">{shown.map((c, i) => <Change key={`${c.field}-${i}`} change={c} />)}</ul>}
         {entry.changes.length > VISIBLE_CHANGES && !all && (
           <button type="button" className="text-primary text-xs hover:underline" onClick={() => setAll(true)}>
             {t("Show all {n} changes", { n: entry.changes.length })}

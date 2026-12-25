@@ -33,7 +33,6 @@ export default async function LandingPage() {
       <MarketingHeader />
 
       <section className="relative overflow-hidden">
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-[44rem] bg-[radial-gradient(ellipse_at_top,oklch(0.66_0.09_238/0.2),transparent_62%)]" />
         <div className="relative mx-auto flex max-w-4xl flex-col items-center px-4 pt-14 pb-16 text-center sm:px-6 sm:pt-20">
           <CoinHero suite="Accounting Suite" sweet="Accounting, Sweet!" />
           <p className="text-muted-foreground mt-10 max-w-2xl text-lg leading-8 text-balance">
@@ -84,7 +83,7 @@ export default async function LandingPage() {
               { icon: Keyboard, title: t("Made for the keyboard"), text: t("Shortcuts for everything. Press ? to see them all.") },
             ].map((f) => (
               <li key={f.title} className="flex gap-4">
-                <span className="bg-metal flex size-10 shrink-0 items-center justify-center rounded-xl text-white">
+                <span className="bg-accent text-primary flex size-10 shrink-0 items-center justify-center rounded-lg">
                   <f.icon className="size-5" />
                 </span>
                 <div>
@@ -101,9 +100,10 @@ export default async function LandingPage() {
         </div>
       </section>
 
-      <section aria-labelledby="apps" className="bg-hero scroll-mt-20 border-y py-20">
+      <section aria-labelledby="apps" className="bg-hero text-hero-foreground scroll-mt-20 py-20">
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <SectionHeading
+            onHero
             id="apps"
             icon={Smartphone}
             kicker={t("Native apps")}
@@ -135,7 +135,7 @@ export default async function LandingPage() {
         </div>
       </section>
 
-      <section aria-labelledby="api" className="bg-muted/40 scroll-mt-20 border-y py-20">
+      <section aria-labelledby="api" className="bg-secondary scroll-mt-20 py-20">
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <SectionHeading
             id="api"
@@ -153,7 +153,7 @@ export default async function LandingPage() {
                   ["0", t("lines to rewrite")],
                   ["1", t("minute to switch")],
                 ].map(([k, v]) => (
-                  <div key={v} className="neu-card p-4 text-center">
+                  <div key={v} className="panel p-4 text-center">
                     <div className="font-display num text-xl font-bold tracking-tight">{k}</div>
                     <div className="text-muted-foreground mt-1 text-xs">{v}</div>
                   </div>
@@ -188,8 +188,8 @@ export default async function LandingPage() {
         <h2 className="font-display mb-8 text-center text-3xl font-bold tracking-tight">{t("Everything a Swiss business needs. None of the homework.")}</h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {FEATURES.map((f) => (
-            <div key={f.title} className="bg-card lift rounded-2xl border p-6 shadow-xs">
-              <span className="bg-metal flex size-10 items-center justify-center rounded-xl text-white">
+            <div key={f.title} className="panel p-6">
+              <span className="bg-accent text-primary flex size-10 items-center justify-center rounded-lg">
                 <f.icon className="size-5" />
               </span>
               <h3 className="font-display mt-4 text-lg font-semibold">{t(f.title)}</h3>
@@ -197,10 +197,10 @@ export default async function LandingPage() {
             </div>
           ))}
         </div>
-        <div className="bg-metal mt-12 flex flex-col items-start justify-between gap-6 rounded-3xl p-8 text-white sm:flex-row sm:items-center">
+        <div className="bg-hero text-hero-foreground mt-12 flex flex-col items-start justify-between gap-6 rounded-2xl p-8 sm:flex-row sm:items-center">
           <div>
             <h2 className="font-display text-2xl font-bold tracking-tight">{t("Your data, your exit door")}</h2>
-            <p className="mt-2 max-w-xl text-white/80">{t("PDFs, Excel exports of every list and report, and a complete API. Leave whenever you like — we’ll be sad, but we’ll hold the door.")}</p>
+            <p className="mt-2 max-w-xl text-hero-muted">{t("PDFs, Excel exports of every list and report, and a complete API. Leave whenever you like — we’ll be sad, but we’ll hold the door.")}</p>
           </div>
           <Button size="lg" variant="secondary" render={<Link href="/docs/api" />}>
             <FileCode2 /> {t("Explore the API")}

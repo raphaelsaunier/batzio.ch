@@ -18,6 +18,38 @@ enum Clipboard {
     }
 }
 
+private struct ReadableWidth: ViewModifier {
+    let limit: CGFloat
+    @State private var width: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .contentMargins(.horizontal, width > limit + 40 ? (width - limit) / 2 : nil, for: .scrollContent)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+}
+
+enum Device {
+    static var isMac: Bool {
+        #if os(macOS)
+        true
+        #else
+        false
+        #endif
+    }
+
+    /// Whether titles can carry a second line.
+    static var hasSubtitles: Bool {
+        #if os(macOS)
+        true
+        #elseif os(iOS)
+        if #available(iOS 26, *) { true } else { false }
+        #else
+        false
+        #endif
+    }
+}
+
 extension URL {
     var mimeType: String { UTType(filenameExtension: pathExtension)?.preferredMIMEType ?? "application/octet-stream" }
 }
@@ -27,6 +59,28 @@ extension View {
     func inlineTitle() -> some View {
         #if os(iOS)
         navigationBarTitleDisplayMode(.inline)
+        #else
+        self
+        #endif
+    }
+
+    func keyboardLeavesOnScroll() -> some View {
+        #if os(visionOS)
+        self
+        #else
+        scrollDismissesKeyboard(.interactively)
+        #endif
+    }
+
+    /// Easier to hit than it looks, without growing the row.
+    func hitArea(_ extra: CGFloat) -> some View { padding(extra).contentShape(.rect).padding(-extra) }
+
+    /// The line under the title, where the system has one.
+    @ViewBuilder func subtitle(_ text: String) -> some View {
+        #if os(macOS)
+        navigationSubtitle(text)
+        #elseif os(iOS)
+        if #available(iOS 26, *) { navigationSubtitle(text) } else { self }
         #else
         self
         #endif
@@ -56,6 +110,9 @@ extension View {
         #endif
     }
 
+    /// Keeps the rows of a form or list from stretching across a wide window.
+    func readableWidth(_ limit: CGFloat = 760) -> some View { modifier(ReadableWidth(limit: limit)) }
+
     /// Sheets get a sensible size on the Mac.
     func sheetFrame() -> some View {
         #if os(macOS)
@@ -73,6 +130,17 @@ extension ToolbarItemPlacement {
         .primaryAction
         #else
         .topBarTrailing
+        #endif
+    }
+}
+
+extension SearchFieldPlacement {
+    /// Always in view under the title on the phone, not only after pulling down.
+    static var phoneBar: SearchFieldPlacement {
+        #if os(iOS)
+        .navigationBarDrawer(displayMode: .always)
+        #else
+        .automatic
         #endif
     }
 }
