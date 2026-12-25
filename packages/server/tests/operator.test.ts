@@ -70,6 +70,8 @@ describe("operators", () => {
     const { tenant } = await signUp(env as never, control, { ...account("Emil"), company: company("Schlafend AG") });
     const latest = latestMigrationId(tenantMigrations);
     const find = async () => (await listTenantOverviews(control)).find((t) => t.id === tenant.id)!;
+    // A new company has not been looked at, which does not make it out of date.
+    expect((await installationOverview(env as never, control, [await find()])).outdated).toBe(0);
     await tenantDetail(env as never, control, tenant.id);
     expect((await find()).stats?.schema).toBe(latest);
 

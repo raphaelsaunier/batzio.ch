@@ -98,7 +98,7 @@ export interface InstallationOverview {
   /** Used within the last 30 days. */
   active: number;
   suspended: number;
-  /** Databases that are not on the current version yet, those that cannot be opened aside. */
+  /** Databases that are not on the current version yet, without those never looked at or that cannot be opened. */
   outdated: number;
   users: number;
   /** Databases left for new companies; null when they are created on demand. */
@@ -139,7 +139,7 @@ export async function installationOverview(env: DbEnv, control: Db, tenants: Ten
     companies: tenants.length,
     active: tenants.filter((t) => t.last_day && t.last_day > since).length,
     suspended: tenants.filter((t) => t.status === "suspended").length,
-    outdated: tenants.filter((t) => isOutdated(t) && !t.stats?.error).length,
+    outdated: tenants.filter((t) => t.stats && !t.stats.error && isOutdated(t)).length,
     users: users ?? 0,
     freeSlots: env.CLOUDFLARE_ACCOUNT_ID && env.CLOUDFLARE_D1_TOKEN ? null : free,
     slots: tenantSlotBindings(env).length,
