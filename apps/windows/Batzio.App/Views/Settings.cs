@@ -288,7 +288,7 @@ public sealed class FileView : UserControl
     public FileView(int id, string? name)
     {
         var state = AppState.Current;
-        Content = Ui.Load(() => state.Api.DownloadAsync($"/files/{id}/download", new Dictionary<string, string?> { ["inline"] = "1" }), (d, _) =>
+        Content = Ui.Load(() => state.Api.DownloadAsync($"/files/{id}/download", new Dictionary<string, string?> { ["inline"] = "1" }), (d, reload) =>
         {
             var pages = Ui.Stack(12);
             var page = Ui.Stack(16, Ui.Header(name ?? d.FileName, Ui.Muted(Fmt.Bytes(d.Bytes.Length)), Ui.Command(L("Open"), "\uE8A7", () => Files.OpenAsync(d))), pages);

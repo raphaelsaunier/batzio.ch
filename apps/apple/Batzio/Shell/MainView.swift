@@ -92,7 +92,10 @@ private struct PhoneShell: View {
 
     /// Sets the tab apart as a round button beside the bar.
     private static var batziRole: TabRole {
-        if #available(iOS 27, *) { .prominent } else { .search }
+        #if compiler(>=6.4) // Xcode 26 does not know the role yet.
+        if #available(iOS 27, *) { return .prominent }
+        #endif
+        return .search
     }
 
     /// Steel blue also while another tab is open, which tab bar items cannot be tinted to.
