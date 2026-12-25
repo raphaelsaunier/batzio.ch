@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { globalSearchAction, type SearchHit } from "@/app/(app)/[tenant]/actions";
 import { Icon } from "@/components/icon";
+import { leave } from "@/components/leave-guard";
 import { Button } from "@/components/ui/button";
 import {
   CommandDialog,
@@ -54,16 +55,24 @@ export function CommandMenu({ tenant, sections }: { tenant: string; sections: Na
       setHits([]);
       return;
     }
+    let current = true;
     const handle = setTimeout(() => {
-      startTransition(async () => setHits(await globalSearchAction(tenant, query)));
+      startTransition(async () => {
+        const found = await globalSearchAction(tenant, query);
+        // An earlier search may answer after a later one.
+        if (current) setHits(found);
+      });
     }, 180);
-    return () => clearTimeout(handle);
+    return () => {
+      current = false;
+      clearTimeout(handle);
+    };
   }, [query, tenant]);
 
   const go = (href: string) => {
     setOpen(false);
     setQuery("");
-    router.push(href);
+    leave(() => router.push(href));
   };
 
   const grouped = hits.reduce<Record<string, SearchHit[]>>((acc, h) => {

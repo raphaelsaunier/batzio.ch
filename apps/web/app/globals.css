@@ -731,6 +731,28 @@
     transform: none;
   }
 
+  /* Without a mouse there is no hover to reveal the tools, so they stay in view. */
+  @media (hover: none) {
+    .sheet-gutter,
+    .sheet-add-buttons,
+    .sheet-zone-chip {
+      opacity: 1;
+      transform: none;
+    }
+    .sheet-zone-chip {
+      transform: translateY(-100%);
+    }
+    .sheet-zone {
+      outline-color: oklch(0.6 0.12 250 / 30%);
+    }
+    .sheet-optional-empty[data-editable] {
+      max-height: none;
+    }
+    .sheet-input::placeholder {
+      color: oklch(0.55 0.05 250);
+    }
+  }
+
   /* Rubber stamp for settled documents (on screen only). */
   .sheet-stamp {
     position: absolute;
@@ -749,5 +771,41 @@
     mix-blend-mode: multiply;
     pointer-events: none;
     mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='s'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -2.2 1.6'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23s)'/%3E%3C/svg%3E");
+  }
+}
+
+/* On paper: the content only, black on white, with table heads repeated on every page. */
+@media print {
+  @page {
+    margin: 14mm;
+  }
+  :root {
+    color-scheme: light;
+  }
+  body {
+    background: white !important;
+  }
+  [data-slot="sidebar"],
+  [data-slot="sidebar-inset"] > header,
+  [data-slot="toast-region"],
+  .neu-toolbar,
+  .print-hidden {
+    display: none !important;
+  }
+  [data-slot="table-container"] {
+    overflow: visible !important;
+  }
+  thead {
+    display: table-header-group;
+  }
+  tr,
+  .neu-card {
+    break-inside: avoid;
+  }
+  [data-slot="card"],
+  .neu-card {
+    box-shadow: none !important;
+    border: 1px solid #ddd;
+    background: white !important;
   }
 }

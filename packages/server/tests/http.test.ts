@@ -216,11 +216,6 @@ describe("HTTP API", () => {
     expect(traded.status, traded.text).toBe(200);
     expect(traded.json.token_type).toBe("Bearer");
     expect(traded.json.access_token).toMatch(/^bzo_/);
-    const reused = await call("POST", "/oauth/token", {
-      json: { grant_type: "authorization_code", code, redirect_uri: usedRedirect, client_id: clientId, code_verifier: verifier },
-    });
-    expect(reused.status).toBe(400);
-
     const access = traded.json.access_token as string;
     const mcp = (bearer: string, body: unknown) =>
       handleApiRequest(
@@ -269,5 +264,18 @@ describe("HTTP API", () => {
     });
     const denied = await (await mcp(readToken.json.access_token, { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "create_record", arguments: { resource: "contacts", data: { type: "company", name_1: "Nope" } } } }))!.json();
     expect(denied.result.isError).toBe(true);
+
+    // A code sent a second time may be stolen: it is refused, and what it was traded for ends.
+    const reused = await call("POST", "/oauth/token", {
+      json: {
+        grant_type: "authorization_code",
+        code: readBack.searchParams.get("code"),
+        redirect_uri: "https://reporter.example/callback",
+        client_id: reader.json.client_id,
+        code_verifier: verifier,
+      },
+    });
+    expect(reused.status).toBe(400);
+    expect((await mcp(readToken.json.access_token, { jsonrpc: "2.0", id: 6, method: "tools/list", params: {} }))!.status).toBe(401);
   });
 });

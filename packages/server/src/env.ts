@@ -42,3 +42,8 @@ export interface SendEmailBinding {
 export function getEnv(): AppEnv {
   return workerEnv as unknown as AppEnv;
 }
+
+/** Address for links in emails: the configured one, else (local copies) where the request came in. */
+export function installationOrigin(requestOrigin?: string | null): string | null {
+  return (getEnv().APP_URL ?? requestOrigin)?.replace(/\/$/, "") || null;
+}

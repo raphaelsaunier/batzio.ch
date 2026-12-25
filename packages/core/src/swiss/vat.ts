@@ -34,9 +34,9 @@ export const DEFAULT_TAXES: TaxSeed[] = [
   { code: "VI81", name: "Input VAT 8.1% investments/operating", rate: 8.1, type: "purchase", category: "investment", accountNumber: "1171", vatFormDigit: "405" },
   { code: "VI26", name: "Input VAT 2.6% investments/operating", rate: 2.6, type: "purchase", category: "investment", accountNumber: "1171", vatFormDigit: "405" },
   { code: "VI38", name: "Input VAT 3.8% investments/operating", rate: 3.8, type: "purchase", category: "investment", accountNumber: "1171", vatFormDigit: "405" },
-  { code: "BS81", name: "Acquisition tax 8.1% (Bezugsteuer)", rate: 8.1, type: "purchase", category: "standard", accountNumber: "1170", vatFormDigit: "400", isReverseCharge: true, contraAccountNumber: "2200", contraVatFormDigit: "382" },
-  { code: "BS26", name: "Acquisition tax 2.6% (Bezugsteuer)", rate: 2.6, type: "purchase", category: "reduced", accountNumber: "1170", vatFormDigit: "400", isReverseCharge: true, contraAccountNumber: "2200", contraVatFormDigit: "382" },
-  { code: "BSI81", name: "Acquisition tax 8.1% investments/operating", rate: 8.1, type: "purchase", category: "investment", accountNumber: "1171", vatFormDigit: "405", isReverseCharge: true, contraAccountNumber: "2200", contraVatFormDigit: "382" },
+  { code: "BS81", name: "Acquisition tax 8.1% (Bezugsteuer)", rate: 8.1, type: "purchase", category: "standard", accountNumber: "1170", vatFormDigit: "400", isReverseCharge: true, contraAccountNumber: "2200", contraVatFormDigit: "383" },
+  { code: "BS26", name: "Acquisition tax 2.6% (Bezugsteuer)", rate: 2.6, type: "purchase", category: "reduced", accountNumber: "1170", vatFormDigit: "400", isReverseCharge: true, contraAccountNumber: "2200", contraVatFormDigit: "383" },
+  { code: "BSI81", name: "Acquisition tax 8.1% investments/operating", rate: 8.1, type: "purchase", category: "investment", accountNumber: "1171", vatFormDigit: "405", isReverseCharge: true, contraAccountNumber: "2200", contraVatFormDigit: "383" },
 ];
 
 /** Labels of the ESTV VAT return digits used in the VAT report. */
@@ -55,11 +55,14 @@ export const VAT_FORM_DIGITS: Record<string, string> = {
   "303": "Standard rate 8.1%",
   "312": "Reduced rate 2.5% (prior)",
   "313": "Reduced rate 2.6%",
-  "322": "Net tax rate 1",
-  "332": "Net tax rate 2",
+  "322": "Net tax rate 1 (prior)",
+  "323": "Net tax rate 1",
+  "332": "Net tax rate 2 (prior)",
+  "333": "Net tax rate 2",
   "342": "Accommodation rate 3.7% (prior)",
   "343": "Accommodation rate 3.8%",
-  "382": "Acquisition tax (Bezugsteuer) 8.1%",
+  "382": "Acquisition tax (Bezugsteuer, prior)",
+  "383": "Acquisition tax (Bezugsteuer)",
   "399": "Total tax due",
   "400": "Input tax on cost of materials and services",
   "405": "Input tax on investments and other operating expenses",
@@ -72,3 +75,68 @@ export const VAT_FORM_DIGITS: Record<string, string> = {
   "900": "Subsidies and public-law contributions",
   "910": "Donations, dividends and other non-consideration flows",
 };
+
+export interface VatFormRow {
+  digit: string;
+  label: string;
+  base: number | null;
+  tax: number | null;
+  total?: boolean;
+}
+
+/**
+ * The lines of the ESTV VAT return in form order, from a map of digits (`"303"`, `"303_tax"`, …) in cents.
+ * Used by every rendering of the return (web, PDF, XLSX, native apps); digits that are always on the
+ * form are shown even when zero, the others only when they carry an amount.
+ */
+export function vatFormRows(digits: Record<string, number>, method: string | null | undefined): VatFormRow[] {
+  const net = method === "net_tax_rate";
+  const n = (key: string) => digits[key] ?? 0;
+  const rows: VatFormRow[] = [];
+  const add = (digit: string, base: number | null, tax: number | null, total = false) =>
+    rows.push({ digit, label: VAT_FORM_DIGITS[digit] ?? digit, base, tax, ...(total ? { total } : {}) });
+  const turnover = (digit: string, always: boolean, total = false) => (always || n(digit)) && add(digit, n(digit), null, total);
+  const pair = (digit: string, always: boolean) => (always || n(digit) || n(`${digit}_tax`)) && add(digit, n(digit), n(`${digit}_tax`));
+  const tax = (digit: string, always: boolean, total = false) => (always || n(digit)) && add(digit, null, n(digit), total);
+
+  turnover("200", true);
+  turnover("205", false);
+  turnover("220", true);
+  turnover("221", true);
+  turnover("225", false);
+  turnover("230", true);
+  turnover("235", false);
+  turnover("280", false);
+  turnover("289", true);
+  turnover("299", true, true);
+  if (net) {
+    const old = n("322") !== 0;
+    pair("322", old);
+    pair("323", !old);
+    pair("332", false);
+    pair("333", false);
+  } else {
+    pair("302", false);
+    pair("303", true);
+    pair("312", false);
+    pair("313", true);
+    pair("342", false);
+    pair("343", true);
+  }
+  pair("382", false);
+  pair("383", true);
+  tax("399", true, true);
+  if (!net) {
+    tax("400", true);
+    tax("405", true);
+    tax("410", false);
+    tax("415", false);
+    tax("420", false);
+    tax("479", true, true);
+  }
+  tax("500", true, true);
+  tax("510", true, true);
+  turnover("900", false);
+  turnover("910", false);
+  return rows;
+}

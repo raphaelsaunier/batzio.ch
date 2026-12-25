@@ -1,90 +1,105 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
+import { today } from "@batzio/core/format";
 import type { TFunction } from "@batzio/i18n";
 import { useT } from "@batzio/i18n/react";
 
-function iso(d: Date) {
-  return d.toISOString().slice(0, 10);
+export interface PickerYear {
+  label: string;
+  from: string;
+  to: string;
 }
 
-function presets(t: TFunction): { id: string; label: string; from: string; to: string }[] {
-  const now = new Date();
-  const y = now.getUTCFullYear();
-  const m = now.getUTCMonth();
+interface Preset {
+  id: string;
+  label: string;
+  from: string;
+  to: string;
+}
+
+const iso = (d: Date) => d.toISOString().slice(0, 10);
+
+function presets(t: TFunction, years: PickerYear[], mode: "range" | "date"): Preset[] {
+  const now = today();
+  const y = Number(now.slice(0, 4));
+  const m = Number(now.slice(5, 7)) - 1;
   const q = Math.floor(m / 3);
-  const range = (y1: number, m1: number, y2: number, m2: number) => ({ from: iso(new Date(Date.UTC(y1, m1, 1))), to: iso(new Date(Date.UTC(y2, m2 + 1, 0))) });
+  const range = (y1: number, m1: number, months: number) => ({ from: iso(new Date(Date.UTC(y1, m1, 1))), to: iso(new Date(Date.UTC(y1, m1 + months, 0))) });
+  const quarter = (n: number) => {
+    const start = new Date(Date.UTC(y, n * 3, 1));
+    return { label: t("Quarter {q}, {y}", { q: start.getUTCMonth() / 3 + 1, y: start.getUTCFullYear() }), ...range(y, n * 3, 3) };
+  };
+  const list = years.length ? years : [y, y - 1].map((v) => ({ label: String(v), ...range(v, 0, 12) }));
+  if (mode === "date") {
+    const month = range(y, m - 1, 1);
+    return [
+      { id: "today", label: t("Today"), from: now, to: now },
+      { id: "last_month", label: t("End of last month"), from: month.to, to: month.to },
+      ...list.map((v) => ({ id: `year-${v.from}`, label: t("End of {y}", { y: v.label }), from: v.to, to: v.to })),
+    ];
+  }
   return [
-    { id: "year", label: t("Year {y}", { y }), ...range(y, 0, y, 11) },
-    { id: "last_year", label: t("Year {y}", { y: y - 1 }), ...range(y - 1, 0, y - 1, 11) },
-    { id: "quarter", label: `Q${q + 1} ${y}`, ...range(y, q * 3, y, q * 3 + 2) },
-    { id: "last_quarter", label: q === 0 ? `Q4 ${y - 1}` : `Q${q} ${y}`, ...(q === 0 ? range(y - 1, 9, y - 1, 11) : range(y, (q - 1) * 3, y, (q - 1) * 3 + 2)) },
-    { id: "month", label: t("This month"), ...range(y, m, y, m) },
-    { id: "last_month", label: t("Last month"), ...(m === 0 ? range(y - 1, 11, y - 1, 11) : range(y, m - 1, y, m - 1)) },
+    ...list.map((v) => ({ id: `year-${v.from}`, label: t("Year {y}", { y: v.label }), from: v.from, to: v.to })),
+    { id: "quarter", ...quarter(q) },
+    { id: "last_quarter", ...quarter(q - 1) },
+    { id: "month", label: t("This month"), ...range(y, m, 1) },
+    { id: "last_month", label: t("Last month"), ...range(y, m - 1, 1) },
   ];
 }
 
-export function PeriodPicker({ mode = "range", from, to }: { mode?: "range" | "date"; from?: string; to?: string }) {
+export function PeriodPicker({ mode = "range", from, to, years = [] }: { mode?: "range" | "date"; from?: string; to?: string; years?: PickerYear[] }) {
   const t = useT();
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const [start, setStart] = useState(from ?? "");
-  const [end, setEnd] = useState(to ?? "");
-  const all = presets(t);
-  const current = all.find((p) => p.from === from && p.to === to)?.id ?? "custom";
+  const [pending, start] = useTransition();
+  const shownFrom = mode === "date" ? to : from;
+  const [first, setFirst] = useState(shownFrom ?? "");
+  const [last, setLast] = useState(to ?? "");
+  const all = presets(t, years, mode);
+  const current = all.find((p) => p.from === shownFrom && p.to === to)?.id ?? "custom";
   // The Select shows the pick at once; the URL (and so `current`) only follows after router.replace.
   const [preset, setPreset] = useState(current);
   useEffect(() => setPreset(current), [current]);
+  useEffect(() => {
+    setFirst(shownFrom ?? "");
+    setLast(to ?? "");
+  }, [shownFrom, to]);
 
-  const apply = (f: string, t: string) => {
+  const backwards = mode === "range" && !!first && !!last && first > last;
+  const apply = (a: string, b: string) => {
+    if (!b || (mode === "range" && (!a || a > b))) return;
     const next = new URLSearchParams(params.toString());
-    if (mode === "date") next.set("date", t);
+    next.delete("page");
+    if (mode === "date") next.set("date", b);
     else {
-      next.set("from", f);
-      next.set("to", t);
+      next.set("from", a);
+      next.set("to", b);
     }
-    router.replace(`${pathname}?${next.toString()}`);
+    start(() => router.replace(`${pathname}?${next.toString()}`));
   };
 
-  if (mode === "date") {
-    return (
-      <form
-        className="flex items-center gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          apply(end, end);
-        }}
-      >
-        <span className="text-sm text-muted-foreground">As of</span>
-        <Input type="date" value={end} onChange={(e) => setEnd(e.target.value)} className="h-8 w-40" />
-        <Button type="submit" size="sm" variant="outline">
-          {t("Apply")}
-        </Button>
-      </form>
-    );
-  }
-
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2 print:hidden">
       <Select
         value={preset}
         onValueChange={(id) => {
           const p = all.find((x) => x.id === id);
-          if (p) {
-            setPreset(p.id);
-            setStart(p.from);
-            setEnd(p.to);
-            apply(p.from, p.to);
-          }
+          if (!p) return;
+          setPreset(p.id);
+          setFirst(p.from);
+          setLast(p.to);
+          apply(p.from, p.to);
         }}
       >
-        <SelectTrigger className="h-8 w-40" aria-label={t("Period")}>
-          <SelectValue placeholder={t("Custom period")} />
+        <SelectTrigger className="h-8 w-44" aria-label={mode === "date" ? t("Date") : t("Period")}>
+          <SelectValue placeholder={t("Custom")} />
         </SelectTrigger>
         <SelectContent>
           {all.map((p) => (
@@ -92,24 +107,33 @@ export function PeriodPicker({ mode = "range", from, to }: { mode?: "range" | "d
               {p.label}
             </SelectItem>
           ))}
-          <SelectItem value="custom" disabled>
-            {t("Custom")}
-          </SelectItem>
+          {preset === "custom" && (
+            <SelectItem value="custom" disabled>
+              {t("Custom")}
+            </SelectItem>
+          )}
         </SelectContent>
       </Select>
       <form
-        className="flex items-center gap-2"
+        className="flex flex-wrap items-center gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          apply(start, end);
+          apply(first, last);
         }}
       >
-        <Input type="date" value={start} onChange={(e) => setStart(e.target.value)} className="h-8 w-40" aria-label={t("From")} />
-        <span className="text-muted-foreground">–</span>
-        <Input type="date" value={end} onChange={(e) => setEnd(e.target.value)} className="h-8 w-40" aria-label={t("To")} />
-        <Button type="submit" size="sm" variant="outline">
-          {t("Apply")}
-        </Button>
+        {mode === "range" && (
+          <>
+            <Input type="date" required value={first} onChange={(e) => setFirst(e.target.value)} className="h-8 w-36" aria-label={t("From")} aria-invalid={backwards} />
+            <span className="text-muted-foreground">–</span>
+          </>
+        )}
+        <Input type="date" required value={last} onChange={(e) => setLast(e.target.value)} className="h-8 w-36" aria-label={mode === "date" ? t("Date") : t("To")} aria-invalid={backwards} />
+        {(first !== shownFrom || last !== to || pending) && (
+          <Button type="submit" size="sm" variant="outline" disabled={pending || backwards}>
+            {pending && <Spinner />} {t("Apply")}
+          </Button>
+        )}
+        {backwards && <span className="text-destructive text-xs">{t("The period ends before it starts.")}</span>}
       </form>
     </div>
   );

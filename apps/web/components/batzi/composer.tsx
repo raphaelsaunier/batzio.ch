@@ -24,7 +24,10 @@ export function Composer({ className, compact }: { className?: string; compact?:
   const m = useMsg();
   const { tenant, agent, ask, busy, upload } = useBatzi();
   const [text, setText] = useState("");
-  const [plan, setPlan] = useState<QuickPlan | null>(null);
+  // A plan belongs to the sentence it was made for; while typing goes on, the old one doesn’t count.
+  const [planned, setPlanned] = useState<{ text: string; plan: QuickPlan } | null>(null);
+  const plan = planned?.plan ?? null;
+  const current = planned?.text === text;
   const [files, setFiles] = useState<Attached[]>([]);
   const [uploading, setUploading] = useState(false);
   const [running, startRun] = useTransition();
@@ -34,15 +37,19 @@ export function Composer({ className, compact }: { className?: string; compact?:
 
   useEffect(() => {
     if (files.length || text.trim().length < 3) {
-      setPlan(null);
+      setPlanned(null);
       return;
     }
+    let latest = true;
     const handle = setTimeout(() => {
       planQuickAction(tenant, text)
-        .then(setPlan)
-        .catch(() => setPlan(null));
+        .then((p) => latest && setPlanned(p && { text, plan: p }))
+        .catch(() => latest && setPlanned(null));
     }, 220);
-    return () => clearTimeout(handle);
+    return () => {
+      latest = false;
+      clearTimeout(handle);
+    };
   }, [text, files.length, tenant]);
 
   useEffect(() => {
@@ -77,9 +84,14 @@ export function Composer({ className, compact }: { className?: string; compact?:
     }
   };
 
-  const runPlan = (actionId: string) =>
+  const working = useRef(false);
+  const runPlan = (actionId: string) => {
+    if (working.current || !current) return;
+    working.current = true;
     startRun(async () => {
-      const res = await runQuickAction(tenant, text, actionId);
+      const res = await runQuickAction(tenant, text, actionId)
+        .catch(() => ({ ok: false as const, error: t("No connection. Please check whether it went through before you try again.") }))
+        .finally(() => (working.current = false));
       if (!res.ok) {
         toast.error(res.error);
         return;
@@ -90,13 +102,16 @@ export function Composer({ className, compact }: { className?: string; compact?:
       });
       if (o.celebrate) confetti();
       setText("");
-      setPlan(null);
+      setPlanned(null);
     });
+  };
 
   const send = async () => {
     const value = text.trim();
-    if (busy || (!value && !files.length)) return;
+    if (busy || running || uploading || (!value && !files.length)) return;
     if (!agent) {
+      // Still reading the sentence: the preview is a moment away.
+      if (!current && value.length >= 3 && plan) return;
       const primary = plan?.actions.find((a) => a.primary);
       if (primary && !plan?.warnings.length) return runPlan(primary.id);
       toast.info(t("Batzi is napping (no API key). Try a quick sentence like “paid 12.50 for coffee”."));
@@ -105,7 +120,7 @@ export function Composer({ className, compact }: { className?: string; compact?:
     const sent = files;
     setText("");
     setFiles([]);
-    setPlan(null);
+    setPlanned(null);
     await ask(value, { fileIds: sent.map((f) => f.id), files: sent });
   };
 
@@ -123,7 +138,7 @@ export function Composer({ className, compact }: { className?: string; compact?:
                 </p>
               ))}
               {plan.warnings.map((w, i) => (
-                <p key={i} className="text-warning-foreground mt-1 text-xs text-[color-mix(in_oklch,var(--warning),black_35%)] dark:text-warning">
+                <p key={i} className="text-warning-foreground mt-1 text-xs text-[color-mix(in_oklch,var(--warning),black_45%)] dark:text-warning">
                   {m(w)}
                 </p>
               ))}
@@ -133,7 +148,7 @@ export function Composer({ className, compact }: { className?: string; compact?:
           {plan.actions.length > 0 && (
             <div className="mt-2.5 flex flex-wrap items-center gap-2">
               {plan.actions.map((a) => (
-                <Button key={a.id} size="sm" variant={a.primary ? "default" : "outline"} disabled={running} onClick={() => runPlan(a.id)}>
+                <Button key={a.id} size="sm" variant={a.primary ? "default" : "outline"} disabled={running || !current} onClick={() => runPlan(a.id)}>
                   {running && a.primary ? <Loader2 className="animate-spin" /> : a.primary ? <Zap /> : null}
                   {m(a.label)}
                 </Button>
@@ -167,7 +182,7 @@ export function Composer({ className, compact }: { className?: string; compact?:
             {files.map((f) => (
               <span key={f.id} className="bg-secondary inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs">
                 {f.name}
-                <button type="button" aria-label={t("Remove")} onClick={() => setFiles((x) => x.filter((y) => y.id !== f.id))}>
+                <button type="button" className="-m-1 p-1" aria-label={t("Remove {name}", { name: f.name })} onClick={() => setFiles((x) => x.filter((y) => y.id !== f.id))}>
                   <X className="size-3" />
                 </button>
               </span>
@@ -177,6 +192,7 @@ export function Composer({ className, compact }: { className?: string; compact?:
         <textarea
           ref={input}
           rows={1}
+          aria-label={t("Tell Batzi…")}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onPaste={(e) => {
@@ -208,8 +224,8 @@ export function Composer({ className, compact }: { className?: string; compact?:
           <span className="ml-auto hidden text-[11px] sm:inline">
             <Kbd>⌘J</Kbd>
           </span>
-          <Button type="button" size="icon" className="bg-metal size-8 rounded-full text-white" aria-label={t("Send")} disabled={busy || (!text.trim() && !files.length)} onClick={() => void send()}>
-            {busy ? <Loader2 className="animate-spin" /> : <ArrowUp />}
+          <Button type="button" size="icon" className="bg-metal size-8 rounded-full text-white max-sm:ml-auto" aria-label={t("Send")} disabled={busy || running || uploading || (!text.trim() && !files.length)} onClick={() => void send()}>
+            {busy || running ? <Loader2 className="animate-spin" /> : <ArrowUp />}
           </Button>
         </div>
       </div>
@@ -227,7 +243,7 @@ export function ExampleChips() {
   return (
     <div className="flex flex-wrap gap-1.5">
       {EXAMPLES.map((e) => (
-        <button key={e} type="button" onClick={() => prefill(t(e))} className="bg-background/70 hover:bg-secondary hover:border-primary/30 rounded-full border px-3 py-1 text-xs transition-colors">
+        <button key={e} type="button" onClick={() => prefill(t(e))} className="bg-background/70 hover:bg-secondary hover:border-primary/30 rounded-full border px-3 py-1 text-left text-xs transition-colors pointer-coarse:py-1.5">
           {t(e)}
         </button>
       ))}

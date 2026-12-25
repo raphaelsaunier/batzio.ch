@@ -8,6 +8,7 @@ import type { Labels } from "@batzio/server/resources/client";
 import type { FieldDef, Row } from "@batzio/server/resources/types";
 import { cn } from "@/lib/utils";
 import { CellValue, isNumericField } from "./cell";
+import { columnClasses } from "./columns";
 
 /**
  * A glossary hint in a column header. Its explanation renders in place (outside the sort link, so
@@ -50,8 +51,9 @@ export async function DataTable({
   extra?: Record<string, (row: Row) => React.ReactNode>;
 }) {
   const t = await getT();
+  const visibility = columnClasses(columns, columns.find((c) => c.name === "status")?.name);
   return (
-    <div className="neu-card overflow-hidden">
+    <div className="neu-card @container overflow-hidden">
       <Table>
         <TableHeader className="bg-muted/50">
           <TableRow className="hover:bg-transparent">
@@ -60,7 +62,11 @@ export async function DataTable({
               const active = sort === c.name;
               const sortable = !!sortHref && (c.sortable || c.list);
               return (
-                <TableHead key={c.name} className={cn("h-10 text-xs font-semibold tracking-wide text-muted-foreground uppercase", numeric && "text-right")}>
+                <TableHead
+                  key={c.name}
+                  aria-sort={active ? (dir === "asc" ? "ascending" : "descending") : undefined}
+                  className={cn("h-10 text-xs font-semibold tracking-wide text-muted-foreground uppercase", numeric && "text-right", visibility[c.name])}
+                >
                   {sortable ? (
                     <span className={cn("inline-flex items-center gap-1", numeric && "flex-row-reverse")}>
                       <Link href={sortHref!(c.name)} className={cn("inline-flex items-center gap-1 hover:text-foreground", numeric && "flex-row-reverse")}>
@@ -97,7 +103,7 @@ export async function DataTable({
               return (
                 <TableRow key={String(row.id)} className={cn("relative", href && "cursor-pointer")}>
                   {columns.map((c, i) => (
-                    <TableCell key={c.name} className={cn(dense ? "py-1.5" : "py-2.5", isNumericField(c) && "text-right", "max-w-80 truncate")}>
+                    <TableCell key={c.name} className={cn(dense ? "py-1.5" : "py-2.5", isNumericField(c) && "text-right", "max-w-72 truncate", visibility[c.name])}>
                       {i === 0 && href ? (
                         <Link href={href} className="after:absolute after:inset-0">
                           <CellValue field={c} value={row[c.name]} labels={labels} />
@@ -117,7 +123,7 @@ export async function DataTable({
           <TableFooter className="bg-muted/40">
             <TableRow className="hover:bg-transparent">
               {columns.map((c, i) => (
-                <TableCell key={c.name} className={cn("py-2.5 font-semibold", isNumericField(c) && "text-right num")}>
+                <TableCell key={c.name} className={cn("py-2.5 font-semibold", isNumericField(c) && "text-right num", visibility[c.name])}>
                   {i === 0 ? t("Total") : c.name in totals ? formatAmount(totals[c.name]) : ""}
                 </TableCell>
               ))}

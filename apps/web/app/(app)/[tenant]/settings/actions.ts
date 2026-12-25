@@ -13,18 +13,16 @@ import {
   saveSequence,
   saveSettingsGroup,
   setCompanyLogo,
+  withdrawCompanyInvitation,
   type SettingsGroup,
 } from "@batzio/server/admin";
-import { errorText, toAppError } from "@batzio/server/errors";
+import { AppError } from "@batzio/server/errors";
 import { importStep, type ImportProgress } from "@batzio/server/importer";
+import { compareReport, importJournalFile, type ReportCheck, type UploadedTable } from "@batzio/server/importer-file";
+import { failed } from "@/lib/server/action";
 import { getT } from "@/lib/i18n/server";
-import { tenantCtx } from "@/lib/server/session";
+import { requestMeta, tenantCtx } from "@/lib/server/session";
 import type { ActionResponse } from "../actions";
-
-const fail = async (error: unknown): Promise<ActionResponse> => {
-  const e = toAppError(error);
-  return { ok: false, error: errorText(e, await getT()), fields: e.fields };
-};
 
 export async function saveSettingsAction(tenant: string, group: SettingsGroup, values: Row): Promise<ActionResponse> {
   try {
@@ -32,7 +30,7 @@ export async function saveSettingsAction(tenant: string, group: SettingsGroup, v
     revalidatePath(`/${tenant}`, "layout");
     return { ok: true, message: (await getT())("Settings saved.") };
   } catch (e) {
-    return fail(e);
+    return failed(e);
   }
 }
 
@@ -44,7 +42,7 @@ export async function setLogoAction(tenant: string, fileId: number | null): Prom
     const t = await getT();
     return { ok: true, message: fileId ? t("Logo saved.") : t("Logo removed.") };
   } catch (e) {
-    return fail(e);
+    return failed(e);
   }
 }
 
@@ -54,18 +52,28 @@ export async function saveSequenceAction(tenant: string, key: string, format: st
     revalidatePath(`/${tenant}/settings`);
     return { ok: true, message: (await getT())("Next number: {nr}", { nr }) };
   } catch (e) {
-    return fail(e);
+    return failed(e);
   }
 }
 
 export async function inviteMemberAction(tenant: string, email: string, role: string): Promise<ActionResponse & { link?: string }> {
   try {
-    const r = await inviteToCompany(await tenantCtx(tenant), email, role);
+    const r = await inviteToCompany(await tenantCtx(tenant), email, role, (await requestMeta()).origin ?? undefined);
     revalidatePath(`/${tenant}/settings/users`);
-    if (r.added) return { ok: true, message: (await getT())("{email} was added to the company.", { email }) };
-    return { ok: true, message: (await getT())("Invitation created. Share the link with your colleague."), link: `/signup?invite=${r.token}` };
+    const t = await getT();
+    return { ok: true, message: r.sent ? t("Invitation sent to {email}.", { email }) : t("Invitation created. Share the link with your colleague."), link: `/signup?invite=${r.token}` };
   } catch (e) {
-    return fail(e);
+    return failed(e);
+  }
+}
+
+export async function withdrawInvitationAction(tenant: string, id: string): Promise<ActionResponse> {
+  try {
+    await withdrawCompanyInvitation(await tenantCtx(tenant), id);
+    revalidatePath(`/${tenant}/settings/users`);
+    return { ok: true, message: (await getT())("Invitation withdrawn.") };
+  } catch (e) {
+    return failed(e);
   }
 }
 
@@ -75,7 +83,7 @@ export async function setRoleAction(tenant: string, userId: string, role: string
     revalidatePath(`/${tenant}/settings/users`);
     return { ok: true, message: (await getT())("Role updated.") };
   } catch (e) {
-    return fail(e);
+    return failed(e);
   }
 }
 
@@ -85,7 +93,7 @@ export async function removeMemberAction(tenant: string, userId: string): Promis
     revalidatePath(`/${tenant}/settings/users`);
     return { ok: true, message: (await getT())("Member removed.") };
   } catch (e) {
-    return fail(e);
+    return failed(e);
   }
 }
 
@@ -95,7 +103,7 @@ export async function createApiKeyAction(tenant: string, name: string, scope: "r
     revalidatePath(`/${tenant}/settings/api`);
     return { ok: true, message: (await getT())("API key created. Copy it now — it will not be shown again."), key };
   } catch (e) {
-    return fail(e);
+    return failed(e);
   }
 }
 
@@ -105,7 +113,7 @@ export async function revokeOauthAction(tenant: string, id: string): Promise<Act
     revalidatePath(`/${tenant}/settings/api`);
     return { ok: true, message: (await getT())("Disconnected.") };
   } catch (e) {
-    return fail(e);
+    return failed(e);
   }
 }
 
@@ -115,7 +123,7 @@ export async function revokeApiKeyAction(tenant: string, id: string): Promise<Ac
     revalidatePath(`/${tenant}/settings/api`);
     return { ok: true, message: (await getT())("API key revoked.") };
   } catch (e) {
-    return fail(e);
+    return failed(e);
   }
 }
 
@@ -126,20 +134,44 @@ export async function rotateInboxAction(tenant: string): Promise<ActionResponse 
     revalidatePath(`/${tenant}/settings`);
     return { ok: true, message: (await getT())("New address ready. The old one no longer works."), address };
   } catch (e) {
-    return fail(e);
+    return failed(e);
   }
 }
 
 /** One step of moving in from other software; the client repeats it until the import is done. */
 export async function importStepAction(
   tenant: string,
-  input: { token: string; baseUrl: string; restart?: boolean },
+  input: { token?: string; baseUrl?: string; restart?: boolean },
 ): Promise<{ ok: true; progress: ImportProgress } | { ok: false; error: string }> {
   try {
-    const progress = await importStep(await tenantCtx(tenant), { baseUrl: input.baseUrl.trim(), token: input.token.trim() }, { restart: input.restart });
+    const progress = await importStep(await tenantCtx(tenant), input.token ? { baseUrl: (input.baseUrl ?? "").trim(), token: input.token.trim() } : null, { restart: input.restart });
     if (progress.phase === "done") revalidatePath(`/${tenant}`, "layout");
     return { ok: true, progress };
   } catch (e) {
-    return { ok: false, error: errorText(toAppError(e), await getT()) };
+    return failed(e);
+  }
+}
+
+const upload = async (file: FormDataEntryValue | null): Promise<UploadedTable | null> =>
+  file instanceof File && file.size ? { name: file.name, type: file.type, bytes: new Uint8Array(await file.arrayBuffer()) } : null;
+
+/** Reads journal files; `importStepAction` without a token then books them step by step. */
+export async function importJournalAction(tenant: string, form: FormData): Promise<{ ok: true; progress: ImportProgress } | { ok: false; error: string }> {
+  try {
+    const journals = (await Promise.all(form.getAll("journal").map(upload))).filter((f) => f !== null);
+    return { ok: true, progress: await importJournalFile(await tenantCtx(tenant), journals, await upload(form.get("chart"))) };
+  } catch (e) {
+    return failed(e);
+  }
+}
+
+/** Compares a report exported from the previous software with the books here. */
+export async function compareReportAction(tenant: string, form: FormData): Promise<{ ok: true; check: ReportCheck } | { ok: false; error: string }> {
+  try {
+    const file = await upload(form.get("report"));
+    if (!file) throw new AppError("validation", "Choose the report file.");
+    return { ok: true, check: await compareReport(await tenantCtx(tenant), file, String(form.get("date") || "") || undefined) };
+  } catch (e) {
+    return failed(e);
   }
 }

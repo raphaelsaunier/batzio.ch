@@ -61,7 +61,7 @@ export function ListToolbar({
     <div className="flex flex-wrap items-center gap-2">
       <InputGroup className="w-full sm:w-72">
         <InputGroupAddon>{pending ? <Spinner /> : <Search />}</InputGroupAddon>
-        <InputGroupInput placeholder={t("Search…")} value={q} onChange={(e) => setQ(e.target.value)} />
+        <InputGroupInput type="search" aria-label={t("Search…")} placeholder={t("Search…")} value={q} onChange={(e) => setQ(e.target.value)} />
         {q && (
           <InputGroupAddon align="inline-end">
             <button type="button" onClick={() => setQ("")} aria-label={t("Clear search")}>
@@ -77,11 +77,11 @@ export function ListToolbar({
             <SelectValue placeholder={f.label} />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={ALL}>All {f.label.toLowerCase()}</SelectItem>
+            <SelectItem value={ALL}>{f.label}</SelectItem>
             {f.type === "boolean" ? (
               <>
-                <SelectItem value="true">{f.label}: yes</SelectItem>
-                <SelectItem value="false">{f.label}: no</SelectItem>
+                <SelectItem value="true">{f.label}: {t("Yes")}</SelectItem>
+                <SelectItem value="false">{f.label}: {t("No")}</SelectItem>
               </>
             ) : (
               (f.options ?? []).map((o) => (
@@ -107,7 +107,7 @@ export function ListToolbar({
       )}
       {active.length > 0 && (
         <Button variant="ghost" size="sm" onClick={() => push((p) => active.forEach((f) => p.delete(f.name)))}>
-          <X /> Reset
+          <X /> {t("Clear filters")}
         </Button>
       )}
       <div className="ml-auto flex items-center gap-2">
@@ -118,7 +118,7 @@ export function ListToolbar({
             size="sm"
             render={<a href={`${exportHref}${exportHref.includes("?") ? "&" : "?"}${new URLSearchParams([...params.entries()].filter(([k]) => k !== "page")).toString()}`} />}
           >
-            <Download /> Excel
+            <Download /> {t("Export to Excel")}
           </Button>
         )}
       </div>

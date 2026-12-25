@@ -1,18 +1,19 @@
 "use client";
 
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
+import { monthName } from "@batzio/i18n";
+import { useLocale, useT } from "@batzio/i18n/react";
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 
-const config = {
-  revenue: { label: "Revenue", color: "var(--chart-1)" },
-  expenses: { label: "Expenses", color: "var(--chart-3)" },
-} satisfies ChartConfig;
-
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
 export function RevenueChart({ data }: { data: { month: string; revenue: number; expenses: number }[] }) {
+  const t = useT();
+  const locale = useLocale();
+  const config = {
+    revenue: { label: t("Revenue"), color: "var(--chart-1)" },
+    expenses: { label: t("Expenses"), color: "var(--chart-3)" },
+  } satisfies ChartConfig;
   const rows = data.map((d) => ({
-    label: `${MONTHS[Number(d.month.slice(5, 7)) - 1]} ${d.month.slice(2, 4)}`,
+    label: `${monthName(Number(d.month.slice(5, 7)), locale, "short")} ${d.month.slice(2, 4)}`,
     revenue: Math.round(d.revenue) / 100,
     expenses: Math.round(d.expenses) / 100,
   }));
@@ -43,8 +44,8 @@ export function RevenueChart({ data }: { data: { month: string; revenue: number;
           }
         />
         <ChartLegend content={<ChartLegendContent />} />
-        <Bar dataKey="revenue" fill="var(--color-revenue)" radius={[4, 4, 0, 0]} maxBarSize={28} />
-        <Bar dataKey="expenses" fill="var(--color-expenses)" radius={[4, 4, 0, 0]} maxBarSize={28} />
+        <Bar dataKey="revenue" fill="var(--color-revenue)" radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} />
+        <Bar dataKey="expenses" fill="var(--color-expenses)" radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} />
       </BarChart>
     </ChartContainer>
   );

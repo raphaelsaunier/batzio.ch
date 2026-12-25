@@ -1,12 +1,14 @@
 import { formatDate } from "@batzio/core/format";
 import { getResource } from "./resources/registry";
 import type { FieldDef, ResourceDef, Row } from "./resources/types";
-import { VAT_FORM_DIGITS } from "@batzio/core/swiss/vat";
+import { roundHalfAway } from "@batzio/core/money";
+import { vatFormRows } from "@batzio/core/swiss/vat";
 import { accountLedger, balanceSheet, incomeStatement, trialBalance, vatReport, type Report } from "./accounting";
 import { verifyAuditLog } from "./audit";
 import { parseJsonArray, refLabels } from "./crud";
 import type { Ctx } from "./ctx";
 import { openItems } from "./dashboard";
+import { AppError } from "./errors";
 import { getSettings } from "./settings";
 import type { CellType, Sheet } from "./xlsx";
 
@@ -155,16 +157,7 @@ export function ledgerSheet(l: Awaited<ReturnType<typeof accountLedger>>, compan
 export function vatSheets(v: Awaited<ReturnType<typeof vatReport>>, company: string, currency = "CHF"): Sheet[] {
   const ext = v as ExtendedVatReport;
   const period = `${formatDate(v.period.from)} – ${formatDate(v.period.to)}`;
-  const digits = v.digits as Record<string, number>;
-  const num = (key: string) => digits[key] ?? 0;
-  const nz = (key: string) => num(key) !== 0;
-  const nzPair = (key: string) => num(key) !== 0 || num(`${key}_tax`) !== 0;
-  const isNetTaxRate = ext.method === "net_tax_rate";
-  const methodLabel = isNetTaxRate ? "net tax rate method" : "effective method";
-  const row = (digit: string, base: number | null, tax: number | null, bold = false): Sheet["rows"][number] => {
-    const cells = [digit, VAT_FORM_DIGITS[digit] ?? digit, base === null ? null : m(base), tax === null ? null : m(tax)];
-    return bold ? { cells, bold: true } : cells;
-  };
+  const methodLabel = ext.method === "net_tax_rate" ? "net tax rate method" : "effective method";
   const sheets: Sheet[] = [
     {
       name: "VAT return",
@@ -175,38 +168,10 @@ export function vatSheets(v: Awaited<ReturnType<typeof vatReport>>, company: str
         { header: `Turnover / base ${currency}`, type: "money" },
         { header: `Tax ${currency}`, type: "money" },
       ],
-      rows: [
-        row("200", num("200"), null),
-        ...(nz("205") ? [row("205", num("205"), null)] : []),
-        row("220", num("220"), null),
-        row("221", num("221"), null),
-        ...(nz("225") ? [row("225", num("225"), null)] : []),
-        row("230", num("230"), null),
-        ...(nz("235") ? [row("235", num("235"), null)] : []),
-        ...(nz("280") ? [row("280", num("280"), null)] : []),
-        row("289", num("289"), null),
-        row("299", num("299"), null, true),
-        ...(nzPair("302") ? [row("302", num("302"), num("302_tax"))] : []),
-        row("303", num("303"), num("303_tax")),
-        ...(nzPair("312") ? [row("312", num("312"), num("312_tax"))] : []),
-        row("313", num("313"), num("313_tax")),
-        ...(isNetTaxRate || nzPair("322") ? [row("322", num("322"), num("322_tax"))] : []),
-        ...(isNetTaxRate || nzPair("332") ? [row("332", num("332"), num("332_tax"))] : []),
-        ...(nzPair("342") ? [row("342", num("342"), num("342_tax"))] : []),
-        row("343", num("343"), num("343_tax")),
-        row("382", num("382"), num("382_tax")),
-        row("399", null, num("399"), true),
-        row("400", null, num("400")),
-        row("405", null, num("405")),
-        ...(nz("410") ? [row("410", null, num("410"))] : []),
-        ...(nz("415") ? [row("415", null, num("415"))] : []),
-        ...(nz("420") ? [row("420", null, num("420"))] : []),
-        row("479", null, num("479"), true),
-        row("500", null, num("500"), true),
-        row("510", null, num("510"), true),
-        ...(nz("900") ? [row("900", num("900"), null)] : []),
-        ...(nz("910") ? [row("910", num("910"), null)] : []),
-      ],
+      rows: vatFormRows(v.digits, v.method).map((r) => {
+        const cells = [r.digit, r.label, r.base === null ? null : m(r.base), r.tax === null ? null : m(r.tax)];
+        return r.total ? { cells, bold: true } : cells;
+      }),
     },
     {
       name: "By VAT code",
@@ -243,85 +208,100 @@ export function vatSheets(v: Awaited<ReturnType<typeof vatReport>>, company: str
 const xmlEsc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 
-/** Generates an ESTV-structured XML VAT return (eCH-0217) for the given period. */
+/**
+ * The VAT return as an eCH-0217 v2.0 file, for upload to the ESTV portal. The portal recomputes the
+ * payable amount from turnover × rate, so it is derived the same way here (rounded once, at the end)
+ * and can differ by some Rappen from the VAT booked invoice by invoice.
+ */
 export async function exportVatXml(ctx: Ctx, from: string, to: string): Promise<{ xml: string; filename: string }> {
-  const [company, accounting, report] = await Promise.all([
-    getSettings(ctx, "company"),
-    getSettings(ctx, "accounting"),
-    vatReport(ctx, from, to) as Promise<ExtendedVatReport>,
-  ]);
+  const [company, accounting, report] = await Promise.all([getSettings(ctx, "company"), getSettings(ctx, "accounting"), vatReport(ctx, from, to)]);
   const d = report.digits as Record<string, number>;
-  const num = (key: string) => d[key] ?? 0;
-  const nz = (key: string) => num(key) !== 0;
-  const nzPair = (key: string) => num(key) !== 0 || num(`${key}_tax`) !== 0;
+  const net = report.method === "net_tax_rate";
+  const uid = /CHE\D*(\d{3})\D?(\d{3})\D?(\d{3})/i.exec(company.vat_number ?? "");
+  if (!uid) throw new AppError("validation", "Enter your VAT number in the company settings first.", { vat_number: "Required" });
+
   const amt = (cents: number) => (cents / 100).toFixed(2);
-  const method = report.method ?? accounting.vat_method ?? "effective";
-  const isNetTaxRate = method === "net_tax_rate";
-  const currency = accounting.base_currency || "CHF";
-  const lines: string[] = [
-    `<?xml version="1.0" encoding="UTF-8"?>`,
-    `<eCH-0217:vatDeclaration xmlns:eCH-0217="http://www.ech.ch/xmlns/eCH-0217/2" version="2.0">`,
-    `  <header>`,
-    `    <companyName>${xmlEsc(company.name || ctx.tenant.name)}</companyName>`,
-    ...(company.vat_number ? [`    <uid>${xmlEsc(company.vat_number)}</uid>`] : []),
-    `    <currency>${xmlEsc(currency)}</currency>`,
-    `    <periodFrom>${xmlEsc(from)}</periodFrom>`,
-    `    <periodTo>${xmlEsc(to)}</periodTo>`,
-    `    <accountingMethod>${xmlEsc(method)}</accountingMethod>`,
-    `    <accountingType>${xmlEsc(accounting.vat_accounting_type ?? "agreed")}</accountingType>`,
-    `    <generatedAt>${new Date().toISOString()}</generatedAt>`,
-    `  </header>`,
-    `  <turnover>`,
-    `    <digit200>${amt(num("200"))}</digit200>`,
-    ...(nz("205") ? [`    <digit205>${amt(num("205"))}</digit205>`] : []),
-    `    <digit220>${amt(num("220"))}</digit220>`,
-    `    <digit221>${amt(num("221"))}</digit221>`,
-    ...(nz("225") ? [`    <digit225>${amt(num("225"))}</digit225>`] : []),
-    `    <digit230>${amt(num("230"))}</digit230>`,
-    ...(nz("235") ? [`    <digit235>${amt(num("235"))}</digit235>`] : []),
-    ...(nz("280") ? [`    <digit280>${amt(num("280"))}</digit280>`] : []),
-    `    <digit289>${amt(num("289"))}</digit289>`,
-    `    <digit299>${amt(num("299"))}</digit299>`,
-    `  </turnover>`,
-    `  <taxCalculation>`,
-  ];
-  const pairTag = (digit: string) =>
-    `    <digit${digit}><base>${amt(num(digit))}</base><tax>${amt(num(`${digit}_tax`))}</tax></digit${digit}>`;
-  if (nzPair("302")) lines.push(pairTag("302"));
-  lines.push(pairTag("303"));
-  if (nzPair("312")) lines.push(pairTag("312"));
-  lines.push(pairTag("313"));
-  if (isNetTaxRate || nzPair("322")) lines.push(pairTag("322"));
-  if (isNetTaxRate || nzPair("332")) lines.push(pairTag("332"));
-  if (nzPair("342")) lines.push(pairTag("342"));
-  lines.push(pairTag("343"));
-  lines.push(pairTag("382"));
-  lines.push(
-    `    <digit399>${amt(num("399"))}</digit399>`,
-    `  </taxCalculation>`,
-    `  <inputTax>`,
-    `    <digit400>${amt(num("400"))}</digit400>`,
-    `    <digit405>${amt(num("405"))}</digit405>`,
-    ...(nz("410") ? [`    <digit410>${amt(num("410"))}</digit410>`] : []),
-    ...(nz("415") ? [`    <digit415>${amt(num("415"))}</digit415>`] : []),
-    ...(nz("420") ? [`    <digit420>${amt(num("420"))}</digit420>`] : []),
-    `    <digit479>${amt(num("479"))}</digit479>`,
-    `  </inputTax>`,
-    `  <settlement>`,
-    `    <digit500>${amt(num("500"))}</digit500>`,
-    `    <digit510>${amt(num("510"))}</digit510>`,
-    `  </settlement>`,
-  );
-  if (nz("900") || nz("910")) {
-    lines.push(
-      `  <otherFlows>`,
-      ...(nz("900") ? [`    <digit900>${amt(num("900"))}</digit900>`] : []),
-      ...(nz("910") ? [`    <digit910>${amt(num("910"))}</digit910>`] : []),
-      `  </otherFlows>`,
-    );
+  const el = (name: string, value: string | number) => `<eCH-0217:${name}>${xmlEsc(String(value))}</eCH-0217:${name}>`;
+  const optional = (name: string, cents: number) => (cents ? [el(name, amt(cents))] : []);
+  const block = (name: string, children: string[]) => [`<eCH-0217:${name}>`, ...children.map((c) => `  ${c}`), `</eCH-0217:${name}>`];
+
+  let payable = 0; // in cents, unrounded
+  const perRate = (name: string, rows: { rate: number; turnover: number; activity?: string }[]) =>
+    rows.flatMap((r) => {
+      payable += (r.turnover * r.rate) / 100;
+      return block(name, [...(r.activity ? [el("activityID", r.activity)] : []), el("taxRate", r.rate.toFixed(2)), el("turnover", amt(r.turnover))]);
+    });
+  const byRate = (rows: { rate: number; base: number }[]) => {
+    const sums = new Map<number, number>();
+    for (const r of rows) sums.set(r.rate, (sums.get(r.rate) ?? 0) + r.base);
+    return [...sums].filter(([rate, turnover]) => rate > 0 && turnover !== 0).sort(([x], [y]) => y - x).map(([rate, turnover]) => ({ rate, turnover }));
+  };
+  const acquisition = byRate(report.lines.filter((l) => l.is_reverse_charge));
+
+  let method: string[];
+  if (net) {
+    // From 2025 the net tax rate method is declared per activity, with the code ESTV assigned to it.
+    const simple = from >= "2025-01-01";
+    const rates = [
+      { rate: accounting.vat_net_tax_rate_1 ?? 0, activity: accounting.vat_activity_id_1, turnover: d["322"] + d["323"] },
+      { rate: accounting.vat_net_tax_rate_2 ?? 0, activity: accounting.vat_activity_id_2, turnover: d["332"] + d["333"] },
+    ].filter((r) => r.turnover !== 0);
+    if (rates.some((r) => !r.rate)) throw new AppError("validation", "Enter your net tax rate in the accounting settings first.", { vat_net_tax_rate_1: "Required" });
+    if (simple && rates.some((r) => !/^\S{5}$/.test(r.activity ?? ""))) {
+      throw new AppError("validation", "Enter the 5-character activity code ESTV assigned to your net tax rate in the accounting settings first.", { vat_activity_id_1: "Required" });
+    }
+    method = block(simple ? "simpleTaxRateMethod" : "netTaxRateMethod", [
+      ...perRate("suppliesPerTaxRate", rates.map((r) => ({ rate: r.rate, turnover: r.turnover, activity: simple ? r.activity! : undefined }))),
+      ...perRate("acquisitionTax", acquisition),
+    ]);
+  } else {
+    payable -= d["479"];
+    method = block("effectiveReportingMethod", [
+      el("grossOrNet", 1),
+      ...optional("opted", d["205"]),
+      ...perRate("suppliesPerTaxRate", byRate(report.lines.filter((l) => l.type === "sales" && l.digit !== "900" && l.digit !== "910"))),
+      ...perRate("acquisitionTax", acquisition),
+      ...optional("inputTaxMaterialAndServices", d["400"]),
+      ...optional("inputTaxInvestments", d["405"]),
+      ...optional("subsequentInputTaxDeduction", d["410"]),
+      ...optional("inputTaxCorrections", d["415"]),
+      ...optional("inputTaxReductions", d["420"]),
+    ]);
   }
-  lines.push(`</eCH-0217:vatDeclaration>`, ``);
-  return { xml: lines.join("\n"), filename: `vat-return-${from}-${to}.xml` };
+
+  const body = [
+    ...block("generalInformation", [
+      el("uid", `CHE${uid[1]}${uid[2]}${uid[3]}`),
+      el("organisationName", company.name || ctx.tenant.name),
+      el("generationTime", `${new Date().toISOString().slice(0, 19)}Z`),
+      el("reportingPeriodFrom", from),
+      el("reportingPeriodTill", to),
+      el("typeOfSubmission", 1),
+      el("formOfReporting", report.accountingType === "collected" ? 2 : 1),
+      el("businessReferenceId", `VAT-${from}-${to}`),
+      ...["<eCH-0217:sendingApplication>", "  <eCH-0058:manufacturer>Batzio</eCH-0058:manufacturer>", "  <eCH-0058:product>Batzio</eCH-0058:product>", "  <eCH-0058:productVersion>1.0</eCH-0058:productVersion>", "</eCH-0217:sendingApplication>"],
+    ]),
+    ...block("turnoverComputation", [
+      el("totalConsideration", amt(d["200"])),
+      ...optional("suppliesToForeignCountries", d["220"]),
+      ...optional("suppliesAbroad", d["221"]),
+      ...optional("transferNotificationProcedure", d["225"]),
+      ...optional("suppliesExemptFromTax", d["230"]),
+      ...optional("reductionOfConsideration", d["235"]),
+      ...(d["280"] ? block("variousDeduction", [el("amountVariousDeduction", amt(d["280"])), el("descriptionVariousDeduction", "Diverses")]) : []),
+    ]),
+    ...method,
+    el("payableTax", amt(roundHalfAway(payable))),
+    ...(d["900"] || d["910"] ? block("otherFlowsOfFunds", [...optional("subsidies", d["900"]), ...optional("donations", d["910"])]) : []),
+  ];
+  const xml = [
+    `<?xml version="1.0" encoding="UTF-8"?>`,
+    `<eCH-0217:VATDeclaration xmlns:eCH-0217="http://www.ech.ch/xmlns/eCH-0217/2" xmlns:eCH-0058="http://www.ech.ch/xmlns/eCH-0058/5">`,
+    ...body.map((line) => `  ${line}`),
+    `</eCH-0217:VATDeclaration>`,
+    ``,
+  ].join("\n");
+  return { xml, filename: `vat-return-${from}-${to}.xml` };
 }
 
 /** Generates a complete GeBüV / OR Art. 958f archival package for a fiscal year. */

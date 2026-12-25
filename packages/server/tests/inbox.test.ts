@@ -54,10 +54,21 @@ describe("inbound email", () => {
     expect(await tenantForAddress(ctx.control, address)).toBeNull();
   });
 
-  it("reads DMARC/DKIM results", () => {
-    expect(senderAuthenticated("mx.cloudflare.net; dkim=pass header.d=example.ch; spf=pass; dmarc=pass")).toBe(true);
-    expect(senderAuthenticated("mx.cloudflare.net; dkim=fail; spf=softfail; dmarc=fail")).toBe(false);
-    expect(senderAuthenticated(null)).toBe(false);
+  it("believes a sender only when DMARC passed for the visible address", () => {
+    const from = "owner@example.ch";
+    const check = (...fields: string[]) => senderAuthenticated([...fields.map((f) => `Authentication-Results: ${f}`), `From: Owner <${from}>`, "", "Hi"].join("\r\n"), from);
+    expect(check("mx.cloudflare.net; dkim=pass header.d=example.ch; spf=pass;\r\n dmarc=pass header.from=example.ch policy.dmarc=reject")).toBe(true);
+    expect(check("mx.cloudflare.net; spf=pass; dkim=pass; dmarc=pass")).toBe(true);
+    expect(check("mx.cloudflare.net; dkim=fail; spf=softfail; dmarc=fail header.from=example.ch")).toBe(false);
+    // The attacker's own domain passes; the From: header claims to be the owner.
+    expect(check("mx.cloudflare.net; dkim=pass header.d=attacker.example; spf=pass smtp.mailfrom=attacker.example")).toBe(false);
+    expect(check("mx.cloudflare.net; dmarc=pass header.from=attacker.example")).toBe(false);
+    // A field the sender wrote themselves: alone, below the real one, or smuggled into a quoted address.
+    expect(check("mail.attacker.example; dmarc=pass header.from=example.ch")).toBe(false);
+    expect(check("mx.cloudflare.net; dmarc=fail header.from=example.ch", "mx.cloudflare.net; dmarc=pass header.from=example.ch")).toBe(false);
+    expect(check('mx.cloudflare.net; spf=pass smtp.mailfrom="x; dmarc=pass header.from=example.ch"@attacker.example; dmarc=none')).toBe(false);
+    expect(check()).toBe(false);
+    expect(senderAuthenticated(`Authentication-Results: mx.cloudflare.net; dmarc=pass\r\nFrom: a@attacker.example\r\nFrom: ${from}\r\n\r\nHi`, from)).toBe(false);
   });
 
   it("files supplier mail as untrusted and team mail as trusted", async () => {
@@ -81,21 +92,22 @@ describe("inbound email", () => {
         "",
       ].join("\r\n");
     const deps = { control: ctx.control, db: ctx.db, files: ctx.files, apiKey: null };
+    const passed = (domain: string, raw: string) => `Authentication-Results: mx.cloudflare.net; dkim=pass header.d=${domain}; dmarc=pass header.from=${domain}\r\n${raw}`;
 
-    const supplier = await ingestEmailInto(deps, { raw: mime("Supplier <billing@supplier.example>", true), tenant, authenticated: true });
+    const supplier = await ingestEmailInto(deps, { raw: passed("supplier.example", mime("Supplier <billing@supplier.example>", true)), tenant });
     expect(supplier.trusted).toBe(false);
     const item = await ctx.db.first<{ status: string; file_id: number | null; body: string }>("SELECT status, file_id, body FROM inbox_items WHERE id = ?", supplier.inboxId);
     expect(item?.file_id).toBeTruthy();
     expect(item?.status).toBe("needs_you");
 
-    const spoofed = await ingestEmailInto(deps, { raw: mime("Owner <owner@test.example>", false), tenant, authenticated: false });
+    const spoofed = await ingestEmailInto(deps, { raw: passed("attacker.example", mime("Owner <owner@test.example>", false)), tenant });
     expect(spoofed.trusted).toBe(false);
 
-    const team = await ingestEmailInto(deps, { raw: mime("Owner <owner@test.example>", false), tenant, authenticated: true });
+    const team = await ingestEmailInto(deps, { raw: passed("test.example", mime("Owner <owner@test.example>", false)), tenant });
     expect(team.trusted).toBe(true);
 
     // A reminder with the same invoice attached is recognised: kept for a glance, nothing booked twice.
-    const reminder = await ingestEmailInto(deps, { raw: mime("Supplier <billing@supplier.example>", true), tenant, authenticated: true });
+    const reminder = await ingestEmailInto(deps, { raw: passed("supplier.example", mime("Supplier <billing@supplier.example>", true)), tenant });
     const again = await ctx.db.first<{ status: string; file_id: number | null }>("SELECT status, file_id FROM inbox_items WHERE id = ?", reminder.inboxId);
     expect(again).toEqual({ status: "done", file_id: item?.file_id });
   });

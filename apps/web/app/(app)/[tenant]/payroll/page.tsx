@@ -30,7 +30,7 @@ export default async function PayrollPage({ params }: { params: Promise<{ tenant
       <PageHeader title={t("Payroll")} description={t("Monthly payroll runs with Swiss social insurance deductions.")} />
       <PageBody>
         <div className="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-          <Card className="shadow-xs">
+          <Card>
             <CardHeader>
               <CardTitle>{t("New payroll run")}</CardTitle>
               <CardDescription>{t("Creates draft payslips for all active employees. Review, then finalise to book them.")}</CardDescription>
@@ -39,7 +39,7 @@ export default async function PayrollPage({ params }: { params: Promise<{ tenant
               <PayrollRunForm tenant={tenant} year={now.getUTCFullYear()} month={now.getUTCMonth() + 1} />
             </CardContent>
           </Card>
-          <Card className="shadow-xs">
+          <Card>
             <CardHeader>
               <CardTitle>{t("Rates applied")}</CardTitle>
               <CardDescription>{t("Employee shares; employer pays matching AHV/ALV plus FAK and accident insurance.")}</CardDescription>
@@ -53,7 +53,7 @@ export default async function PayrollPage({ params }: { params: Promise<{ tenant
             </CardContent>
           </Card>
         </div>
-        <Card className="overflow-hidden py-0 shadow-xs">
+        <Card className="overflow-hidden py-0">
           <Table>
             <TableHeader className="bg-muted/50">
               <TableRow>

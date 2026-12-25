@@ -1,6 +1,6 @@
 "use client";
 
-import { History, SquarePen } from "lucide-react";
+import { History, SquarePen, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { listThreadsAction } from "@/app/(app)/[tenant]/agent-actions";
 import { Batzi } from "@/components/fun/batzi";
@@ -64,7 +64,7 @@ export function BatziPanel() {
   const { open, setOpen, turns, live, newThread } = useBatzi();
   return (
     <Sheet open={open} onOpenChange={setOpen}>
-      <SheetContent side="right" className="w-full gap-0 p-0 sm:max-w-[460px]" showCloseButton={false} initialFocus="textarea">
+      <SheetContent side="right" className="gap-0 p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-[460px]" showCloseButton={false} initialFocus="textarea">
         <SheetHeader className="flex-row items-center gap-2 border-b px-4 py-3">
           <Batzi mood="happy" className="size-8" />
           <div className="min-w-0 flex-1">
@@ -74,6 +74,9 @@ export function BatziPanel() {
           <ThreadMenu />
           <Button size="icon-sm" variant="ghost" aria-label={t("New conversation")} onClick={newThread}>
             <SquarePen />
+          </Button>
+          <Button size="icon-sm" variant="ghost" aria-label={t("Close")} onClick={() => setOpen(false)}>
+            <X />
           </Button>
         </SheetHeader>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">

@@ -54,6 +54,12 @@ export class Db {
     return { lastRowId: Number(res.meta?.last_row_id ?? 0), changes: Number(res.meta?.changes ?? 0) };
   }
 
+  /** Bytes this database takes up, where the platform says so. */
+  async size(): Promise<number | null> {
+    const { meta } = await this.prepare("SELECT 1").all();
+    return typeof meta?.size_after === "number" ? meta.size_after : null;
+  }
+
   /** Executes statements atomically (D1 batches run as a single transaction). */
   async batch(statements: Statement[]): Promise<RunResult[]> {
     if (statements.length === 0) return [];

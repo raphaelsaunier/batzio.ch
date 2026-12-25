@@ -30,13 +30,13 @@ export default async function BankImportPage({ params }: { params: Promise<{ ten
   return (
     <>
       <PageHeader
-        title="Bank import & payments"
+        title={t("Bank import & payments")}
         description={t("Reconcile statements and pay suppliers via ISO 20022 files.")}
         crumbs={[{ label: t("Banking") }, { label: t("Import & export") }]}
       />
       <PageBody>
         <div className="grid gap-6 xl:grid-cols-2">
-          <Card className="shadow-xs">
+          <Card>
             <CardHeader>
               <CardTitle>{t("Import bank statement")}</CardTitle>
               <CardDescription>
@@ -47,19 +47,22 @@ export default async function BankImportPage({ params }: { params: Promise<{ ten
             <CardContent className="space-y-4">
               <StatementImportForm tenant={tenant} banks={banks} />
               {(stats?.unmatched || stats?.suggested) ? (
-                <p className="text-sm">
-                  <Link className="text-primary hover:underline" href={`/${tenant}/bank_transactions?status=suggested`}>
-                    {t("{n} matches to confirm", { n: stats.suggested ?? 0 })}
-                  </Link>{" "}
-                  ·{" "}
-                  <Link className="text-primary hover:underline" href={`/${tenant}/bank_transactions?status=unmatched`}>
-                    {t("{n} lines need a home", { n: stats.unmatched ?? 0 })}
-                  </Link>
-                </p>
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                  {stats.suggested ? (
+                    <Link className="text-primary hover:underline" href={`/${tenant}/bank_transactions?status=suggested`}>
+                      {stats.suggested === 1 ? t("One match to confirm") : t("{n} matches to confirm", { n: stats.suggested })}
+                    </Link>
+                  ) : null}
+                  {stats.unmatched ? (
+                    <Link className="text-primary hover:underline" href={`/${tenant}/bank_transactions?status=unmatched`}>
+                      {stats.unmatched === 1 ? t("One bank line needs a home") : t("{n} bank lines need a home", { n: stats.unmatched })}
+                    </Link>
+                  ) : null}
+                </div>
               ) : null}
             </CardContent>
           </Card>
-          <Card id="pain001" className="shadow-xs">
+          <Card id="pain001">
             <CardHeader>
               <CardTitle>{t("Export payment file (pain.001)")}</CardTitle>
               <CardDescription>{t("Creates a Swiss Payment Standards credit transfer file for all open outgoing payments of an account.")}</CardDescription>

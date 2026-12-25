@@ -44,7 +44,7 @@ export default async function ApiSettingsPage({ params }: { params: Promise<{ te
         }
       />
       <PageBody>
-        <Card className="shadow-xs">
+        <Card>
           <CardHeader>
             <CardTitle>{t("Connect an assistant")}</CardTitle>
             <CardDescription>{t("Paste this address into Claude, ChatGPT or Cursor. A window opens for you to sign in and approve what it may do.")}</CardDescription>
@@ -61,7 +61,7 @@ export default async function ApiSettingsPage({ params }: { params: Promise<{ te
             </ol>
           </CardContent>
         </Card>
-        <Card className="overflow-hidden py-0 shadow-xs">
+        <Card className="overflow-hidden py-0">
           <CardHeader className="border-b py-4">
             <CardTitle>{t("Connected apps")}</CardTitle>
           </CardHeader>
@@ -93,14 +93,14 @@ export default async function ApiSettingsPage({ params }: { params: Promise<{ te
                   <TableCell>{g.user_name}</TableCell>
                   <TableCell className="text-muted-foreground">{g.last_used_at ? formatDateTime(g.last_used_at) : t("Never")}</TableCell>
                   <TableCell className="text-right">
-                    <DisconnectButton tenant={tenant} id={g.id} />
+                    <DisconnectButton tenant={tenant} id={g.id} name={g.client_name} />
                   </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
         </Card>
-        <Card className="shadow-xs">
+        <Card>
           <CardHeader>
             <CardTitle>{t("API keys")}</CardTitle>
             <CardDescription>{t("For scripts and integrations that cannot sign in. A key never exceeds your own role, and every action it takes is recorded.")}</CardDescription>
@@ -109,7 +109,7 @@ export default async function ApiSettingsPage({ params }: { params: Promise<{ te
             <ApiKeyForm tenant={tenant} maxRole={ctx.role} />
           </CardContent>
         </Card>
-        <Card className="overflow-hidden py-0 shadow-xs">
+        <Card className="overflow-hidden py-0">
           <Table>
             <TableHeader className="bg-muted/50">
               <TableRow>
@@ -138,13 +138,13 @@ export default async function ApiSettingsPage({ params }: { params: Promise<{ te
                   </TableCell>
                   <TableCell>{k.user_name}</TableCell>
                   <TableCell className="text-muted-foreground">{k.last_used_at ? formatDateTime(k.last_used_at) : t("Never")}</TableCell>
-                  <TableCell className="text-right">{k.revoked_at ? <Badge variant="outline">{t("Revoked")}</Badge> : <RevokeKeyButton tenant={tenant} id={k.id} />}</TableCell>
+                  <TableCell className="text-right">{k.revoked_at ? <Badge variant="outline">{t("Revoked")}</Badge> : <RevokeKeyButton tenant={tenant} id={k.id} name={k.name} />}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
         </Card>
-        <Card className="shadow-xs">
+        <Card>
           <CardHeader>
             <CardTitle>{t("REST API")}</CardTitle>
             <CardDescription>{t("Clients that cannot open a browser can use an API key as a bearer token.")}</CardDescription>
@@ -155,7 +155,7 @@ export default async function ApiSettingsPage({ params }: { params: Promise<{ te
               <CopyField value={`${origin}/api/v1`} />
             </div>
             <p className="text-muted-foreground">
-              Spec: <a className="text-primary hover:underline" href="/api/v1/openapi.json">/api/v1/openapi.json</a>
+              {t("Description of every call:")} <a className="text-primary hover:underline" href="/api/v1/openapi.json">/api/v1/openapi.json</a>
             </p>
           </CardContent>
         </Card>

@@ -4,7 +4,6 @@ import { Icon } from "@/components/icon";
 import { InboxCard } from "@/components/settings/inbox-card";
 import { SequenceRow, SettingsForm } from "@/components/settings/settings-form";
 import { PageBody, PageHeader } from "@/components/shell/page-header";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { masterDataLinks } from "@batzio/server/navigation";
 import { getT } from "@/lib/i18n/server";
@@ -41,16 +40,29 @@ export default async function SettingsPage({ params }: { params: Promise<{ tenan
     <>
       <PageHeader title={t("Settings")} description={t("Or just tell Batzi: “change our address”, “invoices due in 20 days”, “number invoices RE-2026-001”.")} />
       <PageBody>
-        <Card className="shadow-xs">
-          <CardHeader>
-            <CardTitle>{t("Connections")}</CardTitle>
-            <CardDescription>{t("Claude, ChatGPT and your own tools, with the access you choose.")}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Button render={<Link href={`/${tenant}/settings/api`} />}>{t("Manage connections")}</Button>
-          </CardContent>
-        </Card>
-        <Card className="shadow-xs">
+        <nav className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label={t("Settings")}>
+          {(
+            [
+              { area: "users", title: N_("Users & roles"), href: "settings/users", icon: "Users", description: N_("Who works here, and what they may see and do.") },
+              { area: "settings", title: N_("Connections"), href: "settings/api", icon: "KeyRound", description: N_("Claude, ChatGPT and your own tools, with the access you choose.") },
+              { area: "settings", title: N_("Move in"), href: "settings/import", icon: "Truck", description: N_("Bring your books over from another program.") },
+              { area: "audit", title: N_("Audit log"), href: "audit_log", icon: "ShieldCheck", description: N_("Who changed what, and when.") },
+            ] as const
+          )
+            .filter((l) => canCtx(ctx, l.area, "read"))
+            .map((l) => (
+              <Link key={l.href} href={`/${tenant}/${l.href}`} className="neu-card hover:border-primary/40 flex items-start gap-3 p-4 transition-colors">
+                <span className="bg-accent text-accent-foreground flex size-9 shrink-0 items-center justify-center rounded-lg">
+                  <Icon name={l.icon} className="size-4.5" />
+                </span>
+                <span>
+                  <span className="block text-sm font-semibold">{t(l.title)}</span>
+                  <span className="text-muted-foreground block text-xs">{t(l.description)}</span>
+                </span>
+              </Link>
+            ))}
+        </nav>
+        <Card>
           <CardHeader>
             <CardTitle>{t("Batzi & inbox")}</CardTitle>
             <CardDescription>{t("Everything here can also be set up by talking to Batzi or dropping a file.")}</CardDescription>
@@ -59,7 +71,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ tenan
             <InboxCard tenant={tenant} address={address} agent={!!env.ANTHROPIC_API_KEY} canWrite={canWrite} />
           </CardContent>
         </Card>
-        <Card className="shadow-xs">
+        <Card>
           <CardHeader>
             <CardTitle>{t("Company profile")}</CardTitle>
             <CardDescription>{t("Shown on documents, QR-bills and payment files.")}</CardDescription>
@@ -68,7 +80,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ tenan
             <SettingsForm tenant={tenant} group="company" fields={COMPANY_FIELDS.map((x) => translateField(x, t))} initial={company as unknown as Record<string, unknown>} disabled={!canWrite} />
           </CardContent>
         </Card>
-        <Card className="shadow-xs">
+        <Card>
           <CardHeader>
             <CardTitle>{t("Accounting & VAT")}</CardTitle>
             <CardDescription>{t("Defaults for documents, rounding and reminders.")}</CardDescription>
@@ -83,7 +95,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ tenan
             />
           </CardContent>
         </Card>
-        <Card className="shadow-xs">
+        <Card>
           <CardHeader>
             <CardTitle>{t("Document texts")}</CardTitle>
             <CardDescription>{t("Leave empty to use the built-in texts in the customer’s language (DE/FR/IT/EN).")}</CardDescription>
@@ -92,7 +104,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ tenan
             <SettingsForm tenant={tenant} group="texts" fields={textFields} initial={texts as unknown as Record<string, unknown>} disabled={!canWrite} />
           </CardContent>
         </Card>
-        <Card className="shadow-xs">
+        <Card>
           <CardHeader>
             <CardTitle>{t("Number formats")}</CardTitle>
             <CardDescription>
@@ -119,7 +131,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ tenan
             )}
           </CardContent>
         </Card>
-        <Card className="shadow-xs">
+        <Card>
           <CardHeader>
             <CardTitle>{t("Master data")}</CardTitle>
             <CardDescription>{t("Lists used throughout Batzio.")}</CardDescription>

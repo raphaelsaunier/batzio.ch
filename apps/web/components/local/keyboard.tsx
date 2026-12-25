@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useT } from "@batzio/i18n/react";
+import { leave } from "@/components/leave-guard";
 import { warmRecords } from "@/lib/local/store";
 import { useLocalData } from "./local-data";
 
@@ -90,7 +91,7 @@ export function KeyboardShortcuts({ tenant }: { tenant: string }) {
         e.preventDefault();
         e.stopImmediatePropagation();
         // Destinations outside the current menu (simple mode) still work; pages check permissions.
-        router.push(hit[1] ? `${base}/${hit[1]}` : base);
+        leave(() => router.push(hit[1] ? `${base}/${hit[1]}` : base));
         return;
       }
       if (e.key === "g") {
@@ -102,7 +103,8 @@ export function KeyboardShortcuts({ tenant }: { tenant: string }) {
         setHelp(true);
       } else if (e.key === "u" && location.pathname.split("/").length > 3) {
         e.preventDefault();
-        router.push(location.pathname.split("/").slice(0, 3).join("/"));
+        const list = location.pathname.split("/").slice(0, 3).join("/");
+        leave(() => router.push(list));
       }
     };
     // Capture phase, so chords are resolved before any page-level shortcut runs.

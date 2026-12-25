@@ -5,7 +5,7 @@ import { CATALOG } from "@batzio/i18n/messages/catalog";
 import { MESSAGES } from "@batzio/i18n/messages";
 import { GLOSSARY, termFor } from "@batzio/i18n/glossary";
 import { balanceSheet, incomeStatement } from "../src/accounting";
-import { seedDemo } from "../src/seed";
+import { seedDemo, seedTenant } from "../src/seed";
 import { makeCtx } from "./helpers/tenant";
 import { nativeKeys, runtimeKeys, sourceKeys } from "./helpers/i18n-keys";
 
@@ -66,5 +66,18 @@ describe("translations", () => {
     expect(termFor("Debit")).toBe("debit");
     expect(termFor("Input VAT")).toBe("input_tax");
     for (const entry of Object.values(GLOSSARY)) for (const l of ["en", "de", "fr", "it"] as const) expect(entry[l][1].length).toBeGreaterThan(20);
+  });
+
+  it("sets up a company in its own language", async () => {
+    const names = async (language: "de" | "fr" | "it" | "en") => {
+      const ctx = await makeCtx({ seed: false });
+      await seedTenant(ctx, { name: "Test", language });
+      const one = (sql: string) => ctx.db.value<string>(sql);
+      return Promise.all([one("SELECT name FROM taxes WHERE code = 'UN81'"), one("SELECT name FROM countries WHERE code = 'CH'"), one("SELECT name FROM currencies WHERE code = 'CHF'"), one("SELECT name FROM payment_terms WHERE days = 30 AND discount_days IS NULL")]);
+    };
+    expect(await names("de")).toEqual(["MWST 8,1 % (Normalsatz)", "Schweiz", "Schweizer Franken", "30 Tage netto"]);
+    expect(await names("fr")).toEqual(["TVA 8,1 % (taux normal)", "Suisse", "Franc suisse", "30 jours net"]);
+    expect(await names("it")).toEqual(["IVA 8,1 % (aliquota normale)", "Svizzera", "Franco svizzero", "30 giorni netto"]);
+    expect(await names("en")).toEqual(["VAT 8.1% (standard)", "Switzerland", "Swiss Franc", "30 days net"]);
   });
 });

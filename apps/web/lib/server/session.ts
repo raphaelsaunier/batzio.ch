@@ -1,25 +1,28 @@
 import { cookies, headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
-import { getMembership, getSessionUser, SESSION_TTL_DAYS, type Membership, type UserRow } from "@batzio/server/control";
+import { getMembership, getSessionUser, listPausedCompanies, SESSION_TTL_DAYS, type Membership, type UserRow } from "@batzio/server/control";
 import type { Ctx, Source } from "@batzio/server/ctx";
 import { openControlDb, openTenantDb } from "@batzio/server/db/connections";
 import type { Db } from "@batzio/server/db/db";
 import type { R2LikeBucket } from "@batzio/server/db/types";
 import { getEnv } from "@batzio/server/env";
+import { isOperator } from "@batzio/server/operator";
+import { recordUsage } from "@batzio/server/usage";
 import { SESSION_COOKIE } from "@batzio/server/session-cookie";
 
 export { SESSION_COOKIE };
 
 export const getControl = cache(async (): Promise<Db> => openControlDb(getEnv()));
 
-export async function requestMeta(): Promise<{ ip: string | null; userAgent: string | null; secure: boolean }> {
+export async function requestMeta(): Promise<{ ip: string | null; userAgent: string | null; secure: boolean; origin: string | null }> {
   const h = await headers();
   const proto = h.get("x-forwarded-proto") ?? (h.get("host")?.startsWith("localhost") ? "http" : "https");
   return {
     ip: h.get("cf-connecting-ip") ?? h.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null,
     userAgent: h.get("user-agent"),
     secure: proto === "https",
+    origin: h.get("host") ? `${proto}://${h.get("host")}` : null,
   };
 }
 
@@ -32,6 +35,13 @@ export const currentUser = cache(async (): Promise<UserRow | null> => {
 export async function requireUser(): Promise<UserRow> {
   const user = await currentUser();
   if (!user) redirect("/login");
+  return user;
+}
+
+/** For the operator console: to everybody else it does not exist. */
+export async function requireOperator(): Promise<UserRow> {
+  const user = await requireUser();
+  if (!isOperator(user)) notFound();
   return user;
 }
 
@@ -53,8 +63,13 @@ export async function clearSessionCookie() {
 
 export const getMembershipFor = cache(async (slug: string): Promise<{ user: UserRow; membership: Membership }> => {
   const user = await requireUser();
-  const membership = await getMembership(await getControl(), user.id, slug);
-  if (!membership) notFound();
+  const control = await getControl();
+  const membership = await getMembership(control, user.id, slug);
+  if (!membership) {
+    // The company overview says what a pause means; "not found" would sound as if the books were gone.
+    if ((await listPausedCompanies(control, user.id)).some((c) => c.slug === slug)) redirect("/select");
+    notFound();
+  }
   return { user, membership };
 });
 
@@ -63,6 +78,7 @@ export const tenantCtx = cache(async (slug: string, source: Source = "ui"): Prom
   const { user, membership } = await getMembershipFor(slug);
   const env = getEnv();
   const [db, control, meta] = await Promise.all([openTenantDb(env, membership.tenant), getControl(), requestMeta()]);
+  recordUsage(control, membership.tenant.id, { requests_ui: 1 });
   return {
     tenant: {
       id: membership.tenant.id,

@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { calculateDocument, type VatMode } from "@batzio/core/calc/documents";
 import { formatAmount, formatDecimal } from "@batzio/core/format";
+import { parseDecimal } from "@batzio/core/money";
 import { cn } from "@/lib/utils";
 import { moveRow, newKey, SummaryLine, type ChildRow } from "./children-editor";
 import type { FormLabels } from "./field-input";
@@ -22,10 +23,9 @@ export interface TaxOption {
   type: "sales" | "purchase";
 }
 
-const num = (v: unknown) => {
-  const n = Number(String(v ?? "").replace(/['’\s]/g, "").replace(",", "."));
-  return Number.isFinite(n) ? n : 0;
-};
+const num = (v: unknown) => parseDecimal(v) ?? 0;
+
+type RowsUpdate = ChildRow[] | ((rows: ChildRow[]) => ChildRow[]);
 
 const TYPE_ICON: Record<string, React.ReactNode> = {
   item: <Package className="size-3.5" />,
@@ -48,9 +48,11 @@ export function PositionsEditor({
   rounding,
   taxes,
   purchase,
+  prices = true,
 }: {
   rows: ChildRow[];
-  onChange: (rows: ChildRow[]) => void;
+  /** Takes the new rows, or a change to whatever the rows are by then. */
+  onChange: (rows: RowsUpdate) => void;
   tenant: string;
   labels: FormLabels;
   onLabels: (key: string, labels: Record<string, string>) => void;
@@ -60,6 +62,8 @@ export function PositionsEditor({
   rounding: number;
   taxes: TaxOption[];
   purchase?: boolean;
+  /** Delivery notes list quantities only. */
+  prices?: boolean;
 }) {
   const t = useT();
   const [, start] = useTransition();
@@ -91,13 +95,15 @@ export function PositionsEditor({
   const pickItem = (index: number, id: number | null, label: string | null) => {
     set(index, { item_id: id });
     if (!id) return;
-    if (label) onLabels(`positions.${rows[index]._key}.item_id`, { [id]: label });
+    const key = rows[index]._key;
+    if (label) onLabels(`positions.${key}.item_id`, { [id]: label });
     start(async () => {
       const d = await itemDefaultsAction(tenant, id, purchase);
       if (!d) return;
-      onChange(
-        rows.map((r, i) =>
-          i === index
+      // Applied to the rows as they are now: typing went on while the product was looked up.
+      onChange((now) =>
+        now.map((r) =>
+          r._key === key
             ? {
                 ...r,
                 item_id: id,
@@ -143,11 +149,11 @@ export function PositionsEditor({
               <div className="flex flex-col items-center gap-0.5 pt-1.5 text-xs text-muted-foreground">
                 <span title={type}>{TYPE_ICON[type]}</span>
                 {!disabled && (
-                  <span className="flex opacity-0 transition-opacity group-hover:opacity-100">
-                    <button type="button" onClick={() => onChange(moveRow(rows, i, -1))} aria-label={t("Move up")}>
+                  <span className="flex transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:flex-col pointer-coarse:gap-2 pointer-coarse:pt-1 pointer-fine:opacity-0">
+                    <button type="button" onClick={() => onChange(moveRow(rows, i, -1))} aria-label={t("Move up")} disabled={i === 0} className="p-0.5 disabled:opacity-30">
                       <ArrowUp className="size-3" />
                     </button>
-                    <button type="button" onClick={() => onChange(moveRow(rows, i, 1))} aria-label={t("Move down")}>
+                    <button type="button" onClick={() => onChange(moveRow(rows, i, 1))} aria-label={t("Move down")} disabled={i === rows.length - 1} className="p-0.5 disabled:opacity-30">
                       <ArrowDown className="size-3" />
                     </button>
                   </span>
@@ -165,6 +171,7 @@ export function PositionsEditor({
                         label={labels[`positions.${row._key}.item_id`]?.[String(row.item_id)] ?? labels["positions.item_id"]?.[String(row.item_id)]}
                         onChange={(id, label) => pickItem(i, id, label)}
                         placeholder={t("Choose product or service…")}
+                        name={t("Product / service")}
                         disabled={disabled}
                         compact
                       />
@@ -173,25 +180,28 @@ export function PositionsEditor({
                       value={String(row.text ?? "")}
                       onChange={(e) => set(i, { text: e.target.value })}
                       placeholder={t("Description")}
+                      aria-label={t("Description")}
                       rows={1}
                       disabled={disabled}
                       className="min-h-8 resize-y py-1.5 text-sm"
                     />
                     <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
                       <Checkbox checked={!!row.is_optional} onCheckedChange={(v) => set(i, { is_optional: !!v })} disabled={disabled} className="size-3.5" />
-                      Optional (not included in total)
+                      {t("Optional (not included in total)")}
                     </label>
                   </div>
-                  <div className="col-span-2 col-start-2 grid grid-cols-[4rem_4rem_5.5rem_3.5rem_minmax(6rem,1fr)] gap-2 xl:col-span-1 xl:col-start-auto xl:contents">
-                    <Input value={String(row.quantity ?? "")} onChange={(e) => set(i, { quantity: e.target.value })} inputMode="decimal" disabled={disabled} className="h-8 text-right num" aria-label="Quantity" />
+                  <div className="col-span-2 col-start-2 grid grid-cols-6 gap-2 *:col-span-2 max-sm:col-span-3 max-sm:col-start-1 sm:grid-cols-[4rem_4rem_5.5rem_3.5rem_minmax(6rem,1fr)] sm:*:col-span-1 xl:col-span-1 xl:col-start-auto xl:contents">
+                    <Input value={String(row.quantity ?? "")} onChange={(e) => set(i, { quantity: e.target.value })} inputMode="decimal" disabled={disabled} className="h-8 text-right num" aria-label={t("Quantity")} />
                     <Input value={String(row.unit_name ?? "")} onChange={(e) => set(i, { unit_name: e.target.value })} disabled={disabled} className="h-8" aria-label={t("Unit")} />
-                    <Input value={String(row.unit_price ?? "")} onChange={(e) => set(i, { unit_price: e.target.value })} inputMode="decimal" placeholder="0.00" disabled={disabled} className="h-8 text-right num" aria-label="Unit price" />
-                    <Input value={String(row.discount_percent ?? "")} onChange={(e) => set(i, { discount_percent: e.target.value })} inputMode="decimal" placeholder="0" disabled={disabled} className="h-8 text-right num" aria-label={t("Discount")} />
+                    {prices && (
+                      <>
+                    <Input value={String(row.unit_price ?? "")} onChange={(e) => set(i, { unit_price: e.target.value })} inputMode="decimal" placeholder="0.00" disabled={disabled} className="h-8 text-right num" aria-label={t("Unit price")} />
+                    <Input value={String(row.discount_percent ?? "")} onChange={(e) => set(i, { discount_percent: e.target.value })} inputMode="decimal" placeholder="%" disabled={disabled} className="h-8 text-right num" aria-label={t("Discount %")} />
                     <select
                       value={vatMode === "none" ? "" : String(row.tax_id ?? "")}
                       onChange={(e) => set(i, { tax_id: e.target.value ? Number(e.target.value) : null })}
                       disabled={disabled || vatMode === "none"}
-                      className="field h-8 border px-2 text-sm"
+                      className="field h-8 min-w-0 border px-2 text-sm max-sm:col-span-4!"
                       aria-label={t("VAT")}
                     >
                       <option value="">—</option>
@@ -201,9 +211,11 @@ export function PositionsEditor({
                         </option>
                       ))}
                     </select>
+                      </>
+                    )}
                   </div>
-                  <div className={cn("col-start-2 pt-1.5 text-right text-sm font-medium num xl:col-start-auto", !!row.is_optional && "text-muted-foreground line-through")}>
-                    {formatAmount(line?.total ?? 0)}
+                  <div className={cn("col-span-2 col-start-2 pt-1.5 text-right text-sm font-medium num xl:col-span-1 xl:col-start-auto", !!row.is_optional && "text-muted-foreground line-through")}>
+                    {prices && formatAmount(line?.total ?? 0)}
                   </div>
                 </>
               ) : type === "text" ? (
@@ -211,6 +223,7 @@ export function PositionsEditor({
                   value={String(row.text ?? "")}
                   onChange={(e) => set(i, { text: e.target.value })}
                   placeholder={t("Heading or text block")}
+                  aria-label={t("Text")}
                   rows={1}
                   disabled={disabled}
                   className="min-h-8 resize-y py-1.5 font-medium xl:col-span-7"
@@ -221,19 +234,19 @@ export function PositionsEditor({
                   <span className="num">{formatAmount(line?.subtotal ?? 0)}</span>
                 </div>
               ) : type === "discount" ? (
-                <div className="grid grid-cols-[minmax(0,1fr)_5rem_6.5rem_7rem] items-center gap-2 xl:col-span-7">
-                  <Input value={String(row.text ?? "")} onChange={(e) => set(i, { text: e.target.value })} placeholder={t("Discount")} disabled={disabled} className="h-8" />
-                  <Input value={String(row.discount_percent ?? "")} onChange={(e) => set(i, { discount_percent: e.target.value, unit_price: "" })} placeholder="%" inputMode="decimal" disabled={disabled} className="h-8 text-right num" aria-label="Discount percent" />
-                  <Input value={String(row.unit_price ?? "")} onChange={(e) => set(i, { unit_price: e.target.value, discount_percent: "" })} placeholder="or amount" inputMode="decimal" disabled={disabled} className="h-8 text-right num" aria-label="Discount amount" />
+                <div className="grid grid-cols-2 items-center gap-2 sm:grid-cols-[minmax(0,1fr)_5rem_6.5rem_7rem] xl:col-span-7">
+                  <Input value={String(row.text ?? "")} onChange={(e) => set(i, { text: e.target.value })} placeholder={t("Discount")} aria-label={t("Discount")} disabled={disabled} className="h-8" />
+                  <Input value={String(row.discount_percent ?? "")} onChange={(e) => set(i, { discount_percent: e.target.value, unit_price: "" })} placeholder="%" inputMode="decimal" disabled={disabled} className="h-8 text-right num" aria-label={t("Discount %")} />
+                  <Input value={String(row.unit_price ?? "")} onChange={(e) => set(i, { unit_price: e.target.value, discount_percent: "" })} placeholder={t("or amount")} inputMode="decimal" disabled={disabled} className="h-8 text-right num" aria-label={t("Discount amount")} />
                   <span className="text-right text-sm font-medium text-destructive num">{formatAmount(line?.total ?? 0)}</span>
                 </div>
               ) : (
                 <div className="flex items-center gap-2 pt-1.5 text-xs text-muted-foreground xl:col-span-7">
-                  <span className="h-px flex-1 border-t border-dashed" /> page break <span className="h-px flex-1 border-t border-dashed" />
+                  <span className="h-px flex-1 border-t border-dashed" /> {t("Page break")} <span className="h-px flex-1 border-t border-dashed" />
                 </div>
               )}
 
-              <div className="row-start-1 flex justify-end xl:row-start-auto">
+              <div className="col-start-3 row-start-1 flex justify-end xl:col-start-auto xl:row-start-auto">
                 {!disabled && (
                   <Button type="button" variant="ghost" size="icon-sm" onClick={() => onChange(rows.filter((_, j) => j !== i))} aria-label={t("Remove position")}>
                     <Trash2 className="size-3.5 text-muted-foreground" />
@@ -257,12 +270,16 @@ export function PositionsEditor({
             <Button type="button" size="sm" variant="outline" onClick={() => add("text")}>
               <Type /> {t("Text")}
             </Button>
+            {prices && (
+              <>
             <Button type="button" size="sm" variant="outline" onClick={() => add("subtotal")}>
               <Minus /> {t("Subtotal")}
             </Button>
             <Button type="button" size="sm" variant="outline" onClick={() => add("discount")}>
               <Percent /> {t("Discount")}
             </Button>
+              </>
+            )}
             <Button type="button" size="sm" variant="ghost" onClick={() => add("pagebreak")}>
               <SeparatorHorizontal /> {t("Page break")}
             </Button>
@@ -270,7 +287,7 @@ export function PositionsEditor({
         ) : (
           <span />
         )}
-        <div className="min-w-64 space-y-1 rounded-lg border bg-card p-3">
+        <div className={cn("min-w-64 space-y-1 rounded-lg border bg-card p-3", !prices && "hidden")}>
           <SummaryLine label={vatMode === "incl" ? t("Total excl. VAT") : t("Net total")} value={calc.totalNet} muted />
           {calc.vat
             .filter((b) => b.rate > 0)

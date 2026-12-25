@@ -1,6 +1,6 @@
 import { roundCents } from "../money";
 
-/** Swiss social security rates (employee share unless noted), 2026. */
+/** Swiss social security rates (employee share unless noted), 2025 to 2027. */
 export interface PayrollRates {
   /** AHV/IV/EO employee share in %. */
   ahv: number;
@@ -21,26 +21,43 @@ export interface PayrollRates {
 /** Monthly AHV retirement allowance (Rentnerfreibetrag, AHVG Art. 6quater): CHF 1'400. */
 export const RETIREMENT_ALLOWANCE_MONTHLY = 140_000;
 
-/** BVG thresholds for the mandatory occupational pension (yearly amounts in cents), 2025 and 2026. */
-export const BVG_LIMITS = {
+export interface BvgLimits {
   /** Below this yearly salary there is no mandatory pension insurance. */
-  entryThreshold: 2_268_000,
-  coordinationDeduction: 2_646_000,
+  entryThreshold: number;
+  coordinationDeduction: number;
   /** Highest salary insured in the mandatory part. */
-  upperLimit: 9_072_000,
-  minCoordinated: 378_000,
-  maxCoordinated: 6_426_000,
-};
+  upperLimit: number;
+  minCoordinated: number;
+  maxCoordinated: number;
+}
+
+/**
+ * BVG thresholds for the mandatory occupational pension (yearly amounts in cents), by the year they
+ * take effect. They follow the AHV pension: 6/8, 7/8, 24/8 and 1/8 of the maximum yearly pension.
+ */
+const BVG_LIMITS_FROM: [year: number, limits: BvgLimits][] = [
+  [2027, { entryThreshold: 2_304_000, coordinationDeduction: 2_688_000, upperLimit: 9_216_000, minCoordinated: 384_000, maxCoordinated: 6_528_000 }],
+  [2025, { entryThreshold: 2_268_000, coordinationDeduction: 2_646_000, upperLimit: 9_072_000, minCoordinated: 378_000, maxCoordinated: 6_426_000 }],
+  [2023, { entryThreshold: 2_205_000, coordinationDeduction: 2_572_500, upperLimit: 8_820_000, minCoordinated: 367_500, maxCoordinated: 6_247_500 }],
+  [2021, { entryThreshold: 2_151_000, coordinationDeduction: 2_509_500, upperLimit: 8_604_000, minCoordinated: 358_500, maxCoordinated: 6_094_500 }],
+];
+
+/** The BVG thresholds valid in a year (the latest known ones for years to come). */
+export function bvgLimits(year?: number | null): BvgLimits {
+  const y = year ?? new Date().getUTCFullYear();
+  return (BVG_LIMITS_FROM.find(([from]) => y >= from) ?? BVG_LIMITS_FROM[BVG_LIMITS_FROM.length - 1])[1];
+}
 
 /**
  * The coordinated salary (koordinierter Lohn) a BVG contribution is based on: the
  * yearly salary minus the coordination deduction, kept between the minimum and
  * maximum; nothing below the entry threshold. Returned as a yearly amount in cents.
  */
-export function coordinatedSalary(annualCents: number): number {
-  if (annualCents < BVG_LIMITS.entryThreshold) return 0;
-  const coordinated = Math.min(annualCents, BVG_LIMITS.upperLimit) - BVG_LIMITS.coordinationDeduction;
-  return Math.min(BVG_LIMITS.maxCoordinated, Math.max(BVG_LIMITS.minCoordinated, coordinated));
+export function coordinatedSalary(annualCents: number, year?: number | null): number {
+  const limits = bvgLimits(year);
+  if (annualCents < limits.entryThreshold) return 0;
+  const coordinated = Math.min(annualCents, limits.upperLimit) - limits.coordinationDeduction;
+  return Math.min(limits.maxCoordinated, Math.max(limits.minCoordinated, coordinated));
 }
 
 export const DEFAULT_PAYROLL_RATES: PayrollRates = {
@@ -86,6 +103,8 @@ export interface PayslipInput {
   birthday?: string | null;
   /** Calendar year of the payslip (used together with `birthday`). */
   payYear?: number | null;
+  /** Month of the payslip (1-12): the reference age counts from the month after the 65th birthday. */
+  payMonth?: number | null;
   /** True once the employee has reached reference retirement age (65+). */
   retired?: boolean | null;
   /** Set true if a retired employee opted to waive the CHF 1'400/month Rentnerfreibetrag. */
@@ -118,6 +137,14 @@ function resolveAge(input: PayslipInput): number | null {
   return null;
 }
 
+/** Contributions as a pensioner start in the month after the 65th birthday, not with the calendar year. */
+function reachedReferenceAge(input: PayslipInput, age: number | null): boolean {
+  if (age === null) return false;
+  const birthMonth = input.birthday ? Number(input.birthday.slice(5, 7)) : 0;
+  if (age === 65 && birthMonth && input.payMonth) return input.payMonth > birthMonth;
+  return age >= 65;
+}
+
 export function calculatePayslip(input: PayslipInput, rates: PayrollRates = DEFAULT_PAYROLL_RATES): PayslipResult {
   const gross = Math.max(0, Math.round(input.gross));
   const age = resolveAge(input);
@@ -125,7 +152,7 @@ export function calculatePayslip(input: PayslipInput, rates: PayrollRates = DEFA
   const isRetired =
     input.retired !== undefined && input.retired !== null
       ? Boolean(input.retired)
-      : age !== null && age >= 65;
+      : reachedReferenceAge(input, age);
 
   const annualCeiling = rates.alvCeilingAnnual ?? rates.alvCeilingMonthly * 12;
   let cappedBase: number;
@@ -155,7 +182,7 @@ export function calculatePayslip(input: PayslipInput, rates: PayrollRates = DEFA
     isUnder18 || isRetired
       ? 0
       : input.bvgAnnualSalary
-        ? Math.round(coordinatedSalary(input.bvgAnnualSalary) / 12)
+        ? Math.round(coordinatedSalary(input.bvgAnnualSalary, input.payYear) / 12)
         : gross;
 
   const ahv = pct(ahvBase, rates.ahv);

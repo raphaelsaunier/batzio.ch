@@ -1,3 +1,4 @@
+import { recordUsage } from "../usage";
 import { API_KEY_PREFIX, getMembership, getSessionUser, verifyApiKey, type UserRow } from "../control";
 import { OAUTH_ACCESS_PREFIX, verifyOauthAccessToken } from "../oauth";
 import type { Ctx, Source } from "../ctx";
@@ -48,6 +49,12 @@ function provenanceOf(request: Request, source: Source): Record<string, string> 
  *   (`Authorization: Bearer <session>`) select the company via `?tenant=` or `X-Tenant`.
  */
 export async function apiContext(request: Request, source: Source = "api"): Promise<Ctx> {
+  const ctx = await authenticateRequest(request, source);
+  recordUsage(ctx.control, ctx.tenant.id, { [`requests_${ctx.actor.source}`]: 1 });
+  return ctx;
+}
+
+async function authenticateRequest(request: Request, source: Source): Promise<Ctx> {
   const env = getEnv();
   const control = await openControlDb(env);
   const meta = {
@@ -68,6 +75,7 @@ export async function apiContext(request: Request, source: Source = "api"): Prom
       user: { id: verified.user.id, name: verified.user.name, email: verified.user.email },
       role: verified.role,
       scope: verified.scope,
+      auth: "oauth",
       actor: { type: "user", id: verified.user.id, name: `${verified.user.name} (${verified.clientName})`, source, ...meta },
       db,
       control,
@@ -83,6 +91,7 @@ export async function apiContext(request: Request, source: Source = "api"): Prom
       user: { id: verified.user.id, name: verified.user.name, email: verified.user.email },
       role: verified.role,
       scope: verified.key.scope === "read" ? "read" : "write",
+      auth: "api_key",
       actor: { type: "api_key", id: verified.key.id, name: `${verified.user.name} (${verified.key.name})`, source, ...meta },
       db,
       control,
@@ -103,6 +112,7 @@ export async function apiContext(request: Request, source: Source = "api"): Prom
     user: { id: user.id, name: user.name, email: user.email },
     role: membership.role,
     scope: "write",
+    auth: "session",
     actor: { type: "user", id: user.id, name: user.name, source: source === "api" ? (token ? "app" : "ui") : source, ...meta },
     db,
     control,

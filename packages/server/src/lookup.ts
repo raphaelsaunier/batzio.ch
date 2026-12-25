@@ -1,4 +1,4 @@
-import { ident, placeholders } from "./db/db";
+import { ident } from "./db/db";
 import { canCtx, type Ctx } from "./ctx";
 import { getResource } from "./resources/registry";
 
@@ -31,8 +31,8 @@ export async function refOptions(
   }
   if (res.softDelete) where.push("archived_at IS NULL");
   if (ids?.length) {
-    where.push(`id IN (${placeholders(ids.length)})`);
-    args.push(...ids);
+    where.push("id IN (SELECT value FROM json_each(?))");
+    args.push(JSON.stringify(ids));
   } else {
     for (const [k, v] of Object.entries(filter ?? {})) {
       if (!res.fields.some((f) => f.name === k)) continue;
@@ -105,14 +105,13 @@ const SEARCHABLE = ["contacts", "invoices", "quotes", "orders", "bills", "items"
 export async function globalSearch(ctx: Ctx, query: string): Promise<SearchHit[]> {
   const q = query.trim();
   if (q.length < 2) return [];
-  const hits: SearchHit[] = [];
-  for (const name of SEARCHABLE) {
-    const res = getResource(name)!;
-    if (!canCtx(ctx, res.area, "read")) continue;
-    const options = await refOptions(ctx, name, q);
-    for (const o of options.slice(0, 5)) {
-      hits.push({ resource: name, resourceLabel: res.labelPlural, id: o.id, label: o.label });
-    }
-  }
-  return hits;
+  const found = await Promise.all(
+    SEARCHABLE.map(async (name) => {
+      const res = getResource(name)!;
+      if (!canCtx(ctx, res.area, "read")) return [];
+      const options = await refOptions(ctx, name, q);
+      return options.slice(0, 5).map((o) => ({ resource: name, resourceLabel: res.labelPlural, id: o.id, label: o.label }));
+    }),
+  );
+  return found.flat();
 }

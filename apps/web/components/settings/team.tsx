@@ -4,7 +4,8 @@ import { Check, Copy, KeyRound, Trash2, UserPlus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { toast } from "@ui-sdk/react/toast";
-import { createApiKeyAction, inviteMemberAction, removeMemberAction, revokeApiKeyAction, revokeOauthAction, setRoleAction } from "@/app/(app)/[tenant]/settings/actions";
+import { createApiKeyAction, inviteMemberAction, removeMemberAction, revokeApiKeyAction, revokeOauthAction, setRoleAction, withdrawInvitationAction } from "@/app/(app)/[tenant]/settings/actions";
+import { ConfirmButton } from "@/components/confirm-button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
@@ -116,7 +117,7 @@ export function InviteForm({ tenant }: { tenant: string }) {
   );
 }
 
-export function MemberControls({ tenant, userId, role, isSelf, canManage }: { tenant: string; userId: string; role: string; isSelf: boolean; canManage: boolean }) {
+export function MemberControls({ tenant, userId, name, role, isSelf, canManage }: { tenant: string; userId: string; name: string; role: string; isSelf: boolean; canManage: boolean }) {
   const t = useT();
   const router = useRouter();
   // The select shows the picked role at once; the refresh confirms it, and a failure puts the old one back.
@@ -146,11 +147,38 @@ export function MemberControls({ tenant, userId, role, isSelf, canManage }: { te
         }}
       />
       {canManage && !isSelf && (
-        <Button variant="ghost" size="icon-sm" disabled={pending} onClick={() => run(() => removeMemberAction(tenant, userId))} aria-label={t("Remove member")}>
-          <Trash2 className="text-muted-foreground" />
-        </Button>
+        <ConfirmButton
+          variant="ghost"
+          size="icon-sm"
+          disabled={pending}
+          aria-label={t("Remove {name}", { name })}
+          icon={<Trash2 className="text-muted-foreground" />}
+          title={t("Remove {name}?", { name })}
+          description={t("They lose access to this company at once, together with their API keys and connected apps. What they recorded stays.")}
+          confirm={t("Remove")}
+          run={() => removeMemberAction(tenant, userId)}
+          onDone={() => router.refresh()}
+        />
       )}
     </div>
+  );
+}
+
+export function WithdrawInvitation({ tenant, id, email }: { tenant: string; id: string; email: string }) {
+  const t = useT();
+  const router = useRouter();
+  return (
+    <ConfirmButton
+      variant="ghost"
+      size="sm"
+      title={t("Withdraw the invitation?")}
+      description={t("The link sent to {email} stops working.", { email })}
+      confirm={t("Withdraw")}
+      run={() => withdrawInvitationAction(tenant, id)}
+      onDone={() => router.refresh()}
+    >
+      {t("Withdraw")}
+    </ConfirmButton>
   );
 }
 
@@ -180,7 +208,7 @@ export function ApiKeyForm({ tenant, maxRole }: { tenant: string; maxRole: strin
       >
         <Field className="min-w-56 flex-1">
           <FieldLabel htmlFor="key-name">{t("Name")}</FieldLabel>
-          <Input id="key-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Claude, Zapier, Excel import" />
+          <Input id="key-name" value={name} onChange={(e) => setName(e.target.value)} placeholder={t("e.g. Zapier, till, Excel import")} />
         </Field>
         <Field className="w-auto">
           <FieldLabel>{t("Access")}</FieldLabel>
@@ -215,48 +243,40 @@ export function ApiKeyForm({ tenant, maxRole }: { tenant: string; maxRole: strin
   );
 }
 
-export function DisconnectButton({ tenant, id }: { tenant: string; id: string }) {
+export function DisconnectButton({ tenant, id, name }: { tenant: string; id: string; name: string }) {
   const t = useT();
   const router = useRouter();
-  const [pending, start] = useTransition();
   return (
-    <Button
+    <ConfirmButton
       variant="ghost"
       size="sm"
-      disabled={pending}
-      onClick={() =>
-        start(async () => {
-          const r = await revokeOauthAction(tenant, id);
-          if (r.ok) toast.success(r.message);
-          else toast.error(r.error);
-          router.refresh();
-        })
-      }
+      icon={<Trash2 />}
+      title={t("Disconnect {name}?", { name })}
+      description={t("It loses access at once. You can connect it again later.")}
+      confirm={t("Disconnect")}
+      run={() => revokeOauthAction(tenant, id)}
+      onDone={() => router.refresh()}
     >
-      {pending ? <Spinner /> : <Trash2 />} {t("Disconnect")}
-    </Button>
+      {t("Disconnect")}
+    </ConfirmButton>
   );
 }
 
-export function RevokeKeyButton({ tenant, id }: { tenant: string; id: string }) {
+export function RevokeKeyButton({ tenant, id, name }: { tenant: string; id: string; name: string }) {
   const t = useT();
   const router = useRouter();
-  const [pending, start] = useTransition();
   return (
-    <Button
+    <ConfirmButton
       variant="ghost"
       size="sm"
-      disabled={pending}
-      onClick={() =>
-        start(async () => {
-          const r = await revokeApiKeyAction(tenant, id);
-          if (r.ok) toast.success(r.message);
-          else toast.error(r.error);
-          router.refresh();
-        })
-      }
+      icon={<Trash2 />}
+      title={t("Revoke “{name}”?", { name })}
+      description={t("Everything that uses this key stops working at once. This can’t be undone.")}
+      confirm={t("Revoke")}
+      run={() => revokeApiKeyAction(tenant, id)}
+      onDone={() => router.refresh()}
     >
-      {pending ? <Spinner /> : <Trash2 />} {t("Revoke")}
-    </Button>
+      {t("Revoke")}
+    </ConfirmButton>
   );
 }

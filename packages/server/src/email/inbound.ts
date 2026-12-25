@@ -1,10 +1,11 @@
+import { recordUsage } from "../usage";
 import PostalMime from "postal-mime";
 import { processInboxItem, createInboxItem, dropFiles } from "../agent/inbox";
 import { localeFromLanguage } from "@batzio/i18n";
 import type { Role } from "@batzio/core/permissions";
 import { randomToken } from "../auth/crypto";
 import { findUserByEmail, getMembership, type TenantRow } from "../control";
-import type { Ctx } from "../ctx";
+import { withProvenance, type Ctx } from "../ctx";
 import { openControlDb, openTenantDb } from "../db/connections";
 import type { Db } from "../db/db";
 import type { R2LikeBucket } from "../db/types";
@@ -48,10 +49,37 @@ export async function tenantForAddress(control: Db, to: string): Promise<TenantR
   return control.first<TenantRow>("SELECT * FROM tenants WHERE slug = ? AND inbox_token = ? AND status = 'active'", slug, token);
 }
 
-/** DMARC/DKIM/SPF as stamped by the receiving MTA. */
-export function senderAuthenticated(authResults: string | null | undefined): boolean {
-  if (!authResults) return false;
-  return /\bdmarc=pass\b/i.test(authResults) || (/\bdkim=pass\b/i.test(authResults) && /\bspf=pass\b/i.test(authResults));
+/** The mail server whose verdict counts: Cloudflare Email Routing. */
+const RECEIVING_MTA = "mx.cloudflare.net";
+
+/** The values of a header field in the order they stand in the mail (the newest is on top). */
+function headerFields(raw: ArrayBuffer | string, name: string): string[] {
+  const text = typeof raw === "string" ? raw : new TextDecoder("latin1").decode(raw.slice(0, 256 * 1024));
+  const head = text.split(/\r?\n\r?\n/, 1)[0].replace(/\r?\n[ \t]+/g, " ");
+  const prefix = `${name.toLowerCase()}:`;
+  return head
+    .split(/\r?\n/)
+    .filter((line) => line.toLowerCase().startsWith(prefix))
+    .map((line) => line.slice(prefix.length).trim());
+}
+
+/**
+ * Whether the receiving server vouches for the address in `From:`. Only DMARC ties the
+ * visible sender to the checked domain: a mail can pass DKIM and SPF for the attacker's
+ * own domain and still claim to come from the owner. The receiving server puts its field
+ * on top; any further down may have been written by the sender and is never looked at.
+ */
+export function senderAuthenticated(raw: ArrayBuffer | string, from: string | null | undefined): boolean {
+  const [field] = headerFields(raw, "Authentication-Results");
+  if (!field || !from || headerFields(raw, "From").length !== 1) return false;
+  // Quoted text and comments may repeat what the sender wrote.
+  const [server, ...results] = field.replace(/"(?:[^"\\]|\\.)*"/g, "").replace(/\([^()]*\)/g, "").split(";").map((part) => part.trim());
+  if (server.toLowerCase() !== RECEIVING_MTA) return false;
+  const dmarc = results.filter((r) => /^dmarc\s*=/i.test(r));
+  if (dmarc.length !== 1 || !/^dmarc\s*=\s*pass(\s|$)/i.test(dmarc[0])) return false;
+  const domain = from.split("@").pop()?.trim().toLowerCase();
+  const checked = /\bheader\.from=([\w.-]+)/i.exec(dmarc[0])?.[1]?.toLowerCase();
+  return !!domain && (!checked || domain === checked || domain.endsWith(`.${checked}`));
 }
 
 const bytesOf = (content: ArrayBuffer | Uint8Array | string): ArrayBuffer => {
@@ -61,7 +89,7 @@ const bytesOf = (content: ArrayBuffer | Uint8Array | string): ArrayBuffer => {
 };
 
 /** Tools Batzi may use for mail from people outside the team: read and record, nothing else. */
-export const UNTRUSTED_EMAIL_TOOLS = ["list_resource_types", "search_records", "get_record", "create_bill", "create_expense", "attach_file", "import_bank_file"];
+export const UNTRUSTED_EMAIL_TOOLS = ["list_resource_types", "search_records", "get_record", "create_bill", "create_expense", "attach_file"];
 
 export interface IngestResult {
   ok: boolean;
@@ -79,9 +107,9 @@ export interface IngestInput {
   raw: ArrayBuffer | string;
   tenant: TenantRow;
   envelopeFrom?: string | null;
-  authenticated: boolean;
   process?: (work: Promise<unknown>) => void;
-  trustedOverride?: boolean;
+  /** Delivered by a signed-in caller (API): the mail acts with exactly their rights, whatever `From:` says. */
+  as?: Ctx;
 }
 
 export async function ingestEmail(env: AppEnv, input: IngestInput): Promise<IngestResult> {
@@ -96,6 +124,7 @@ export async function ingestEmailInto(
   input: IngestInput,
 ): Promise<IngestResult> {
   const { control, db } = deps;
+  recordUsage(control, input.tenant.id, { mail_in: 1 });
   const email = await PostalMime.parse(input.raw);
   const fromAddress = (email.from && "address" in email.from ? email.from.address : null) ?? input.envelopeFrom ?? null;
   const fromName = email.from && "name" in email.from ? email.from.name : null;
@@ -103,9 +132,10 @@ export async function ingestEmailInto(
   // Is the sender a member of this company?
   const user = fromAddress ? await findUserByEmail(control, fromAddress) : null;
   const membership = user ? await getMembership(control, user.id, input.tenant.slug) : null;
-  const trusted = input.trustedOverride ?? (!!membership && input.authenticated);
+  const trusted = !!input.as || (!!membership && senderAuthenticated(input.raw, fromAddress));
 
-  const ctx: Ctx = {
+  const context = { email_from: fromAddress, email_subject: email.subject?.slice(0, 120) ?? null, trusted_sender: trusted };
+  const ctx: Ctx = input.as ? withProvenance(input.as, context) : {
     tenant: { id: input.tenant.id, slug: input.tenant.slug, name: input.tenant.name, locale: input.tenant.locale },
     user: trusted && user ? { id: user.id, name: user.name, email: user.email } : null,
     role: trusted && membership ? membership.role : ("member" as Role),
@@ -115,7 +145,7 @@ export async function ingestEmailInto(
       id: trusted && user ? user.id : null,
       name: `${fromName || fromAddress || "Unknown"} (email)`,
       source: "email",
-      context: { email_from: fromAddress, email_subject: email.subject?.slice(0, 120) ?? null, trusted_sender: trusted },
+      context,
     },
     db,
     control,
@@ -129,6 +159,7 @@ export async function ingestEmailInto(
         ctx,
         attachments.slice(0, 10).map((a) => ({ name: a.filename!, type: a.mimeType, bytes: bytesOf(a.content) })),
         "email",
+        { automatic: trusted },
       )
     : [];
   const open = drops.filter((d) => !d.handled);
@@ -187,7 +218,6 @@ export async function handleEmailEvent(message: InboundMessage, env: AppEnv, wai
     raw,
     tenant,
     envelopeFrom: message.from,
-    authenticated: senderAuthenticated(message.headers.get("authentication-results")),
     process: waitUntil,
   });
 }

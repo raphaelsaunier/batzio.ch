@@ -1,4 +1,4 @@
-import { deleteStoredObject, retentionReason } from "../../files";
+import { deleteStoredObject, retentionReason, visibleFilesSql } from "../../files";
 import { undoChange } from "../../history";
 import { mergeContacts } from "../../duplicates";
 import { assertCan } from "../../ctx";
@@ -22,6 +22,7 @@ export const systemResources: ResourceDef[] = [
     icon: "Paperclip",
     nav: { group: "overview", order: 90 },
     noCreate: true,
+    visible: visibleFilesSql,
     fields: [
       f.string("name", "Name", { required: true, list: true, search: true, sortable: true, span: 4, format: "strong" }),
       f.string("mime_type", "Type", { readOnly: true, list: true }),

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
-import { formatAmount, formatDateTime, formatDuration, today } from "@batzio/core/format";
+import { formatAmount, formatDate, formatDateTime, formatDuration, today } from "@batzio/core/format";
 import type { ResourceDef, Row } from "@batzio/server/resources/types";
 import { accountBalances } from "@batzio/server/accounting";
 import type { Ctx } from "@batzio/server/ctx";
@@ -35,9 +35,9 @@ export async function RecordAside({ ctx, res, record }: { ctx: Ctx; res: Resourc
   if (res.view === "document") {
     const overdue = ["open", "partial"].includes(String(record.status)) && record.due_date && String(record.due_date) < today();
     blocks.push(
-      <Card key="totals" className="gap-3 py-4 shadow-xs">
+      <Card key="totals" className="gap-3 py-4">
         <CardHeader className="px-4">
-          <CardTitle className="text-sm">Amounts ({currency})</CardTitle>
+          <CardTitle className="text-sm">{t("Amounts ({currency})", { currency })}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-1.5 px-4">
           <Line label="Net" value={formatAmount(Number(record.total_net))} />
@@ -50,7 +50,7 @@ export async function RecordAside({ ctx, res, record }: { ctx: Ctx; res: Resourc
             <>
               <Line label={res.name === "credit_notes" ? N_("Refunded") : N_("Paid")} value={formatAmount(Number(record.amount_paid))} tone="success" />
               <Line label="Open" value={formatAmount(Number(record.amount_open))} strong tone={overdue ? "danger" : undefined} />
-              {overdue && <p className="text-xs text-destructive">Overdue since {String(record.due_date).split("-").reverse().join(".")}</p>}
+              {overdue && <p className="text-xs text-destructive">{t("Overdue since {date}", { date: formatDate(String(record.due_date)) })}</p>}
             </>
           )}
         </CardContent>
@@ -76,7 +76,7 @@ export async function RecordAside({ ctx, res, record }: { ctx: Ctx; res: Resourc
     }
     if (links.length) {
       blocks.push(
-        <Card key="links" className="gap-3 py-4 shadow-xs">
+        <Card key="links" className="gap-3 py-4">
           <CardHeader className="px-4">
             <CardTitle className="text-sm">{t("References")}</CardTitle>
           </CardHeader>
@@ -88,9 +88,9 @@ export async function RecordAside({ ctx, res, record }: { ctx: Ctx; res: Resourc
 
   if (res.name === "bills") {
     blocks.push(
-      <Card key="bill" className="gap-3 py-4 shadow-xs">
+      <Card key="bill" className="gap-3 py-4">
         <CardHeader className="px-4">
-          <CardTitle className="text-sm">Amounts ({currency})</CardTitle>
+          <CardTitle className="text-sm">{t("Amounts ({currency})", { currency })}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-1.5 px-4">
           <Line label="Net" value={formatAmount(Number(record.total_net))} />
@@ -113,7 +113,7 @@ export async function RecordAside({ ctx, res, record }: { ctx: Ctx; res: Resourc
   if (res.name === "projects") {
     const s = await projectStats(ctx, record);
     blocks.push(
-      <Card key="project" className="gap-3 py-4 shadow-xs">
+      <Card key="project" className="gap-3 py-4">
         <CardHeader className="px-4">
           <CardTitle className="text-sm">{t("Project figures")}</CardTitle>
         </CardHeader>
@@ -138,9 +138,9 @@ export async function RecordAside({ ctx, res, record }: { ctx: Ctx; res: Resourc
     const year = today().slice(0, 4);
     const bal = (await accountBalances(ctx, `${year}-01-01`, today())).find((b) => b.id === Number(record.id));
     blocks.push(
-      <Card key="account" className="gap-3 py-4 shadow-xs">
+      <Card key="account" className="gap-3 py-4">
         <CardHeader className="px-4">
-          <CardTitle className="text-sm">Balance {year}</CardTitle>
+          <CardTitle className="text-sm">{t("Balance {year}", { year })}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-1.5 px-4">
           {bal && (
@@ -171,7 +171,7 @@ export async function RecordAside({ ctx, res, record }: { ctx: Ctx; res: Resourc
       [N_("Allowances"), "allowances"],
     ];
     blocks.push(
-      <Card key="slip" className="gap-3 py-4 shadow-xs">
+      <Card key="slip" className="gap-3 py-4">
         <CardHeader className="px-4">
           <CardTitle className="text-sm">{t("Payslip")}</CardTitle>
         </CardHeader>
@@ -189,7 +189,7 @@ export async function RecordAside({ ctx, res, record }: { ctx: Ctx; res: Resourc
   }
 
   blocks.push(
-    <Card key="meta" className="gap-2 py-4 shadow-xs">
+    <Card key="meta" className="gap-2 py-4">
       <CardContent className="space-y-1 px-4 text-xs text-muted-foreground">
         {record.created_at ? (
           <p>{record.created_by ? t("Created {date} by {who}", { date: formatDateTime(String(record.created_at)), who: String(record.created_by) }) : t("Created {date}", { date: formatDateTime(String(record.created_at)) })}</p>

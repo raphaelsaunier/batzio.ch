@@ -85,9 +85,17 @@ export async function loadTaxes(ctx: Ctx): Promise<Map<number, TaxRow>> {
   return new Map(rows.map((t) => [t.id, t]));
 }
 
+/** Account ids by number, for as long as this request's connection lives. */
+const accountIds = new WeakMap<Ctx["db"], Map<string, number>>();
+
 export async function accountIdByNumber(ctx: Ctx, number: string): Promise<number> {
+  let known = accountIds.get(ctx.db);
+  if (!known) accountIds.set(ctx.db, (known = new Map()));
+  const hit = known.get(number);
+  if (hit) return hit;
   const id = await ctx.db.value<number>("SELECT id FROM accounts WHERE number = ?", number);
   if (!id) throw new AppError("validation", "Account {number} is missing from the chart of accounts.", undefined, { number });
+  known.set(number, id);
   return id;
 }
 
@@ -114,7 +122,7 @@ export async function exchangeRateFor(ctx: Ctx, currencyCode: string, date: stri
 
 // --------------------------------------------------------------- postings
 
-function resolveTaxSide(
+export function resolveTaxSide(
   line: Pick<EntryLineInput, "debit_account_id" | "credit_account_id" | "tax_side">,
   accounts: Map<number, AccountRow>,
   tax: TaxRow,
@@ -250,6 +258,20 @@ export function expandPostings(
   return out;
 }
 
+/**
+ * Converting each line of a foreign-currency document on its own can leave the
+ * control account (receivables/payables) a Rappen off the converted total. The
+ * largest untaxed-side line absorbs the difference, so payments clear it to zero.
+ * `target` is the signed amount the control account must be debited with.
+ */
+export function absorbRounding(lines: EntryLineInput[], controlAccount: number, target: number): EntryLineInput[] {
+  const signed = (l: EntryLineInput) => (l.debit_account_id === controlAccount ? l.amount : l.credit_account_id === controlAccount ? -l.amount : 0);
+  const diff = target - lines.reduce((sum, l) => sum + signed(l), 0);
+  if (!diff || Math.abs(diff) > lines.length) return lines;
+  const largest = lines.reduce((best, l) => (Math.abs(signed(l)) > Math.abs(signed(best)) ? l : best), lines[0]);
+  return lines.map((l) => (l === largest ? { ...l, amount: l.amount + (signed(l) >= 0 ? diff : -diff) } : l));
+}
+
 export async function assertPeriodOpen(ctx: Ctx, date: string, opts?: { checkVat?: boolean }) {
   const closed = await ctx.db.first<{ name: string }>(
     "SELECT name FROM business_years WHERE status = 'closed' AND ? BETWEEN start_date AND end_date",
@@ -270,7 +292,8 @@ export async function assertPeriodOpen(ctx: Ctx, date: string, opts?: { checkVat
   }
 }
 
-export async function validateLines(ctx: Ctx, lines: EntryLineInput[], date: string): Promise<void> {
+/** Refuses lines that cannot be booked; returns the accounts and VAT codes it looked at. */
+export async function validateLines(ctx: Ctx, lines: EntryLineInput[], date: string): Promise<{ accounts: Map<number, AccountRow>; taxes: Map<number, TaxRow> }> {
   if (!lines.length) throw new AppError("validation", "A journal entry needs at least one line.", { lines: "Add a line" });
   const [accounts, taxes] = await Promise.all([loadAccounts(ctx), loadTaxes(ctx)]);
   let touchesVat = false;
@@ -299,6 +322,7 @@ export async function validateLines(ctx: Ctx, lines: EntryLineInput[], date: str
     }
   });
   await assertPeriodOpen(ctx, date, { checkVat: touchesVat });
+  return { accounts, taxes };
 }
 
 function postingInserts(postings: PostingRow[], date: string, entryIdSql: string, lineIdSql: (index: number) => string): Statement[] {
@@ -374,10 +398,9 @@ export interface PostEntryInput {
 /** Books an automatic (system) journal entry with its lines and postings in one transaction. */
 export async function postEntry(ctx: Ctx, input: PostEntryInput): Promise<number> {
   const lines = input.lines.filter((l) => Math.round(l.amount) !== 0);
-  await validateLines(ctx, lines, input.date);
+  const { accounts, taxes } = await validateLines(ctx, lines, input.date);
   const currency = input.currency ?? "CHF";
   const exchangeRate = input.exchangeRate ?? (input.currency ? await exchangeRateFor(ctx, input.currency, input.date) : 1);
-  const [accounts, taxes] = await Promise.all([loadAccounts(ctx), loadTaxes(ctx)]);
   const postings = expandPostings(lines, accounts, taxes, { currency, exchangeRate });
   const refNr = await nextNumber(ctx, "journal", new Date(`${input.date}T12:00:00Z`));
   const entryId = "(SELECT MAX(id) FROM journal_entries)";
@@ -532,8 +555,10 @@ export async function accountBalances(
   ctx: Ctx,
   from: string | null,
   to: string,
-  opts: { excludeClosing?: boolean } = {},
+  opts: { excludeClosing?: boolean; resultOnly?: boolean } = {},
 ): Promise<AccountBalance[]> {
+  // Revenue and expenses only ever count within the period, so nothing earlier has to be read.
+  const resultOnly = opts.resultOnly && from !== null;
   const closingFilter = opts.excludeClosing ? `AND p.entry_id NOT IN (${EXCLUDE_CLOSING_ENTRIES_SQL})` : "";
   const rows = await ctx.db.all<{
     id: number;
@@ -552,10 +577,11 @@ export async function accountBalances(
        SUM(CASE WHEN (? IS NULL OR p.date > ? OR (p.date = ? AND COALESCE(e.type, '') != 'opening')) AND p.date <= ? THEN p.debit ELSE 0 END) AS debit,
        SUM(CASE WHEN (? IS NULL OR p.date > ? OR (p.date = ? AND COALESCE(e.type, '') != 'opening')) AND p.date <= ? THEN p.credit ELSE 0 END) AS credit
      FROM accounts a
-     LEFT JOIN postings p ON p.account_id = a.id ${closingFilter}
+     LEFT JOIN postings p ON p.account_id = a.id AND p.date <= ? ${resultOnly ? "AND p.date >= ?" : ""} ${closingFilter}
      LEFT JOIN journal_entries e ON e.id = p.entry_id
+     ${resultOnly ? "WHERE a.type IN ('revenue', 'expense')" : ""}
      GROUP BY a.id ORDER BY a.number`,
-    from, from, from, from, from, from, from, from, from, to, from, from, from, to,
+    from, from, from, from, from, from, from, from, from, to, from, from, from, to, to, ...(resultOnly ? [from] : []),
   );
   return rows.map((r) => {
     const sign = debitNormal(r.type) ? 1 : -1;
@@ -743,7 +769,7 @@ export async function incomeStatement(ctx: Ctx, from: string, to: string, opts?:
   const priorFrom = shiftDateYear(from, -1);
   const priorTo = shiftDateYear(to, -1);
   const [allBalances, provisionalCount, accounting, hasPriorPosting] = await Promise.all([
-    accountBalances(ctx, from, to, { excludeClosing: true }),
+    accountBalances(ctx, from, to, { excludeClosing: true, resultOnly: true }),
     ctx.db.value<number>("SELECT COUNT(*) FROM journal_entries WHERE is_locked = 0 AND date BETWEEN ? AND ?", from, to),
     getSettings(ctx, "accounting"),
     opts?.compare === false
@@ -755,7 +781,7 @@ export async function incomeStatement(ctx: Ctx, from: string, to: string, opts?:
   const balances = allBalances.filter((b) => b.type === "revenue" || b.type === "expense");
   const hasPrior = Boolean(hasPriorPosting);
   const priorBalances = hasPrior
-    ? (await accountBalances(ctx, priorFrom, priorTo, { excludeClosing: true })).filter((b) => b.type === "revenue" || b.type === "expense")
+    ? (await accountBalances(ctx, priorFrom, priorTo, { excludeClosing: true, resultOnly: true })).filter((b) => b.type === "revenue" || b.type === "expense")
     : [];
   const priorById = new Map(priorBalances.map((b) => [b.id, b]));
   const n = classifyPlAccount;
@@ -1015,81 +1041,97 @@ async function queryVatRowsCollected(ctx: Ctx, from: string, to: string): Promis
     to,
   );
 
-  // Paid sales documents in the period (weighted by payment share in [from, to]).
-  const docPaid = await ctx.db.all<{ document_id: number; paid: number; total: number }>(
-    `SELECT dp.document_id, SUM(dp.amount) AS paid, d.total
-     FROM document_payments dp
-     JOIN documents d ON d.id = dp.document_id
-     WHERE dp.date BETWEEN ? AND ? AND d.total != 0
-     GROUP BY dp.document_id`,
-    from,
-    to,
-  );
-
-  // Paid supplier bills in the period (weighted by bill payment entries in [from, to]).
-  const billPaid = await ctx.db.all<{ bill_id: number; paid: number; total: number }>(
-    `SELECT e.source_id AS bill_id, SUM(e.total) AS paid, b.total
-     FROM journal_entries e
-     JOIN bills b ON b.id = e.source_id
-     WHERE e.type = 'bill_payment' AND e.source_type = 'bill' AND e.date BETWEEN ? AND ? AND b.total != 0
-     GROUP BY e.source_id`,
-    from,
-    to,
-  );
-
-  const byTax = new Map<number, RawVatRow>();
-  const addRow = (r: RawVatRow, ratio = 1) => {
-    const existing = byTax.get(r.tax_id) ?? {
-      ...r,
-      base_credit: 0,
-      base_debit: 0,
-      tax_credit: 0,
-      tax_debit: 0,
-      rev_tax_credit: 0,
-      rev_tax_debit: 0,
-    };
-    existing.base_credit = (existing.base_credit ?? 0) + Math.round((r.base_credit ?? 0) * ratio);
-    existing.base_debit = (existing.base_debit ?? 0) + Math.round((r.base_debit ?? 0) * ratio);
-    existing.tax_credit = (existing.tax_credit ?? 0) + Math.round((r.tax_credit ?? 0) * ratio);
-    existing.tax_debit = (existing.tax_debit ?? 0) + Math.round((r.tax_debit ?? 0) * ratio);
-    existing.rev_tax_credit = (existing.rev_tax_credit ?? 0) + Math.round((r.rev_tax_credit ?? 0) * ratio);
-    existing.rev_tax_debit = (existing.rev_tax_debit ?? 0) + Math.round((r.rev_tax_debit ?? 0) * ratio);
-    byTax.set(r.tax_id, existing);
-  };
-
-  for (const r of direct) addRow(r, 1);
-
-  const loadSourcePostings = async (sourceType: string, sourceId: number, ratio: number) => {
-    const rows = await ctx.db.all<RawVatRow>(
-      `SELECT t.id AS tax_id, t.code, t.name, t.rate, t.type, t.vat_form_digit AS digit,
-         COALESCE(t.is_reverse_charge, 0) AS is_reverse_charge,
-         t.contra_vat_form_digit AS contra_digit,
-         SUM(CASE WHEN p.tax_role = 'base' THEN p.credit ELSE 0 END) AS base_credit,
-         SUM(CASE WHEN p.tax_role = 'base' THEN p.debit ELSE 0 END) AS base_debit,
-         SUM(CASE WHEN p.tax_role = 'tax' THEN p.credit ELSE 0 END) AS tax_credit,
-         SUM(CASE WHEN p.tax_role = 'tax' THEN p.debit ELSE 0 END) AS tax_debit,
-         SUM(CASE WHEN p.tax_role = 'reverse_tax' THEN p.credit ELSE 0 END) AS rev_tax_credit,
-         SUM(CASE WHEN p.tax_role = 'reverse_tax' THEN p.debit ELSE 0 END) AS rev_tax_debit
-       FROM postings p
-       JOIN journal_entries e ON e.id = p.entry_id
+  // Documents and bills count as far as they were really paid (discounts and write-offs are no
+  // consideration). Working with cumulated shares keeps the periods adding up to the Rappen.
+  type PaidRow = RawVatRow & { paid_before: number; paid_until: number; total: number };
+  const vatColumns = `t.id AS tax_id, t.code, t.name, t.rate, t.type, t.vat_form_digit AS digit,
+       COALESCE(t.is_reverse_charge, 0) AS is_reverse_charge,
+       t.contra_vat_form_digit AS contra_digit,
+       SUM(CASE WHEN p.tax_role = 'base' THEN p.credit ELSE 0 END) AS base_credit,
+       SUM(CASE WHEN p.tax_role = 'base' THEN p.debit ELSE 0 END) AS base_debit,
+       SUM(CASE WHEN p.tax_role = 'tax' THEN p.credit ELSE 0 END) AS tax_credit,
+       SUM(CASE WHEN p.tax_role = 'tax' THEN p.debit ELSE 0 END) AS tax_debit,
+       SUM(CASE WHEN p.tax_role = 'reverse_tax' THEN p.credit ELSE 0 END) AS rev_tax_credit,
+       SUM(CASE WHEN p.tax_role = 'reverse_tax' THEN p.debit ELSE 0 END) AS rev_tax_debit`;
+  const [documents, bills] = await Promise.all([
+    ctx.db.all<PaidRow>(
+      `WITH paid AS (
+         SELECT document_id AS id,
+           SUM(CASE WHEN date < ? THEN amount ELSE 0 END) AS paid_before, SUM(amount) AS paid_until
+         FROM document_payments
+         WHERE date <= ? AND is_cash_discount = 0 AND is_write_off = 0
+         GROUP BY document_id HAVING MAX(date) >= ?
+       )
+       SELECT paid.paid_before, paid.paid_until,
+         d.total - COALESCE((SELECT SUM(r.fee) FROM reminders r WHERE r.document_id = d.id AND r.status = 'sent'), 0) AS total,
+         ${vatColumns}
+       FROM paid JOIN documents d ON d.id = paid.id
+       JOIN postings p ON p.entry_id = d.journal_entry_id
        JOIN taxes t ON t.id = p.tax_id
-       WHERE e.source_type = ? AND e.source_id = ?
-       GROUP BY t.id`,
-      sourceType,
-      sourceId,
-    );
-    for (const r of rows) addRow(r, ratio);
-  };
+       WHERE d.total != 0
+       GROUP BY d.id, t.id`,
+      from,
+      to,
+      from,
+    ),
+    ctx.db.all<PaidRow>(
+      `WITH paid AS (
+         SELECT bill_id AS id,
+           SUM(CASE WHEN paid_at < ? THEN amount ELSE 0 END) AS paid_before, SUM(amount) AS paid_until
+         FROM outgoing_payments
+         WHERE status = 'paid' AND bill_id IS NOT NULL AND paid_at <= ?
+         GROUP BY bill_id HAVING MAX(paid_at) >= ?
+       )
+       SELECT paid.paid_before, paid.paid_until, b.total, ${vatColumns}
+       FROM paid JOIN bills b ON b.id = paid.id
+       JOIN postings p ON p.entry_id = b.journal_entry_id
+       JOIN taxes t ON t.id = p.tax_id
+       WHERE b.total != 0
+       GROUP BY b.id, t.id`,
+      from,
+      to,
+      from,
+    ),
+  ]);
 
-  for (const d of docPaid) await loadSourcePostings("document", d.document_id, d.paid / d.total);
-  for (const b of billPaid) await loadSourcePostings("bill", b.bill_id, b.paid / b.total);
+  const AMOUNTS = ["base_credit", "base_debit", "tax_credit", "tax_debit", "rev_tax_credit", "rev_tax_debit"] as const;
+  const byTax = new Map<number, RawVatRow>();
+  const addRow = (r: RawVatRow, share: (amount: number) => number) => {
+    const sum = byTax.get(r.tax_id) ?? { ...r, base_credit: 0, base_debit: 0, tax_credit: 0, tax_debit: 0, rev_tax_credit: 0, rev_tax_debit: 0 };
+    for (const key of AMOUNTS) sum[key] = (sum[key] ?? 0) + share(r[key] ?? 0);
+    byTax.set(r.tax_id, sum);
+  };
+  for (const r of direct) addRow(r, (amount) => amount);
+  for (const r of [...documents, ...bills]) {
+    const part = (paid: number, amount: number) => Math.round(amount * Math.min(1, paid / (r.total || 1)));
+    addRow(r, (amount) => part(r.paid_until, amount) - part(r.paid_before, amount));
+  }
 
   return [...byTax.values()].sort((a, b) => b.type.localeCompare(a.type) || a.code.localeCompare(b.code));
 }
 
+/** The VAT rules that applied in the year of a date: earlier years may have used another method. */
+export async function vatRules(ctx: Ctx, date: string) {
+  const [settings, year] = await Promise.all([
+    getSettings(ctx, "accounting"),
+    ctx.db.first<{ vat_accounting_method: string; vat_accounting_type: string; net_tax_rate_1: number | null; net_tax_rate_2: number | null }>(
+      "SELECT * FROM calendar_years WHERE year = ?",
+      Number(date.slice(0, 4)),
+    ),
+  ]);
+  if (!year) return settings;
+  return {
+    ...settings,
+    vat_method: year.vat_accounting_method === "effective" ? ("effective" as const) : ("net_tax_rate" as const),
+    vat_accounting_type: year.vat_accounting_type === "collected" ? ("collected" as const) : ("agreed" as const),
+    vat_net_tax_rate_1: year.net_tax_rate_1 ?? settings.vat_net_tax_rate_1,
+    vat_net_tax_rate_2: year.net_tax_rate_2 ?? settings.vat_net_tax_rate_2,
+  };
+}
+
 /** VAT return figures (effective or net tax rate / Saldosteuersatz) for a period, by tax code and ESTV form digit. */
 export async function vatReport(ctx: Ctx, from: string, to: string) {
-  const accounting = await getSettings(ctx, "accounting");
+  const accounting = await vatRules(ctx, to);
   const [rows, glRevenueRaw] = await Promise.all([
     accounting.vat_accounting_type === "collected" ? queryVatRowsCollected(ctx, from, to) : queryVatRowsAgreed(ctx, from, to),
     ctx.db.value<number>(
@@ -1123,27 +1165,35 @@ export async function vatReport(ctx: Ctx, from: string, to: string) {
 
   const sales = lines.filter((l) => l.type === "sales");
   const purchases = lines.filter((l) => l.type === "purchase");
+  const isNetTaxRate = accounting.vat_method === "net_tax_rate";
   const byDigit = (d: string, key: "base" | "tax") => lines.filter((l) => l.digit === d).reduce((s, l) => s + l[key], 0);
+  // The effective method declares turnover net of VAT, the net tax rate method including VAT.
+  const turnover = (l: VatReportLine) => (isNetTaxRate ? l.base + l.tax : l.base);
+  const turnoverOf = (d: string) => sales.filter((l) => l.digit === d).reduce((s, l) => s + turnover(l), 0);
 
-  const digit200 = sales.filter((l) => l.digit !== "900" && l.digit !== "910").reduce((s, l) => s + l.base, 0);
-  const digit205 = sales.filter((l) => l.contra_digit === "205" || l.digit === "205").reduce((s, l) => s + l.base, 0);
-  const digit220 = byDigit("220", "base");
-  const digit221 = byDigit("221", "base");
-  const digit225 = byDigit("225", "base");
-  const digit230 = byDigit("230", "base");
-  const digit235 = byDigit("235", "base");
-  const digit280 = byDigit("280", "base");
+  const taxableSales = sales.filter((l) => l.digit !== "900" && l.digit !== "910");
+  const digit200 = taxableSales.reduce((s, l) => s + turnover(l), 0);
+  const digit205 = sales.filter((l) => l.contra_digit === "205" || l.digit === "205").reduce((s, l) => s + turnover(l), 0);
+  const digit220 = turnoverOf("220");
+  const digit221 = turnoverOf("221");
+  const digit225 = turnoverOf("225");
+  const digit230 = turnoverOf("230");
+  const digit235 = turnoverOf("235");
+  const digit280 = turnoverOf("280");
   const digit289 = digit220 + digit221 + digit225 + digit230 + digit235 + digit280;
   const digit299 = digit200 - digit289;
 
-  const reverseLines = lines.filter((l) => l.is_reverse_charge || l.contra_digit === "382" || l.digit === "382");
-  const digit382 = reverseLines.reduce((s, l) => s + l.base, 0);
-  const digit382_tax = reverseLines.reduce((s, l) => s + (l.reverse_tax ?? 0), 0);
+  // Acquisition tax: 382 for the rates until 31.12.2023, 383 since.
+  const reverseLines = lines.filter((l) => l.is_reverse_charge || ["382", "383"].includes(l.contra_digit ?? "") || ["382", "383"].includes(l.digit ?? ""));
+  const isOldRate = (l: VatReportLine) => [l.contra_digit, l.digit].includes("382");
+  const sumReverse = (old: boolean, key: "base" | "reverse_tax") => reverseLines.filter((l) => isOldRate(l) === old).reduce((s, l) => s + (l[key] ?? 0), 0);
+  const digit382 = sumReverse(true, "base");
+  const digit382_tax = sumReverse(true, "reverse_tax");
+  const digit383 = sumReverse(false, "base");
+  const digit383_tax = sumReverse(false, "reverse_tax");
 
   const digit900 = byDigit("900", "base");
   const digit910 = byDigit("910", "base");
-
-  const isNetTaxRate = accounting.vat_method === "net_tax_rate";
 
   let digit302 = 0;
   let digit302_tax = 0;
@@ -1153,10 +1203,11 @@ export async function vatReport(ctx: Ctx, from: string, to: string) {
   let digit312_tax = 0;
   let digit313 = 0;
   let digit313_tax = 0;
-  let digit322 = 0;
-  let digit322_tax = 0;
-  let digit332 = 0;
-  let digit332_tax = 0;
+  // Net tax rates 1 and 2 (322/332 until 31.12.2023, 323/333 since).
+  let netRate1 = 0;
+  let netRate1Tax = 0;
+  let netRate2 = 0;
+  let netRate2Tax = 0;
   let digit342 = 0;
   let digit342_tax = 0;
   let digit343 = 0;
@@ -1170,16 +1221,12 @@ export async function vatReport(ctx: Ctx, from: string, to: string) {
   let inputTax = 0;
 
   if (isNetTaxRate) {
-    // Saldosteuersatz (SSS, Art. 37 MWSTG): net tax rate applies to gross taxable consideration; no input VAT deduction.
-    const salesTaxCharged = sales.reduce((s, l) => s + l.tax, 0);
-    const rate1 = accounting.vat_net_tax_rate_1 ?? 0;
-    const rate2 = accounting.vat_net_tax_rate_2 ?? 0;
-    const explicit332Lines = sales.filter((l) => l.digit === "332");
-    digit332 = explicit332Lines.reduce((s, l) => s + l.base + l.tax, 0);
-    digit322 = digit299 + salesTaxCharged - digit332;
-    digit322_tax = vatFromNet(digit322, rate1);
-    digit332_tax = vatFromNet(digit332, rate2);
-    taxDue = digit322_tax + digit332_tax + digit382_tax;
+    // Saldosteuersatz (SSS, Art. 37 MWSTG): the net tax rate applies to turnover including VAT; no input VAT deduction.
+    netRate2 = sales.filter((l) => l.digit === "332" || l.digit === "333").reduce((s, l) => s + turnover(l), 0);
+    netRate1 = digit299 - netRate2;
+    netRate1Tax = vatFromNet(netRate1, accounting.vat_net_tax_rate_1 ?? 0);
+    netRate2Tax = vatFromNet(netRate2, accounting.vat_net_tax_rate_2 ?? 0);
+    taxDue = netRate1Tax + netRate2Tax + digit382_tax + digit383_tax;
     inputTax = 0;
   } else {
     digit302 = byDigit("302", "base");
@@ -1196,7 +1243,7 @@ export async function vatReport(ctx: Ctx, from: string, to: string) {
     digit343_tax = byDigit("343", "tax");
 
     const salesTaxDue = sales.reduce((s, l) => s + l.tax, 0);
-    taxDue = salesTaxDue + digit382_tax;
+    taxDue = salesTaxDue + digit382_tax + digit383_tax;
 
     digit400 = byDigit("400", "tax");
     digit405 = byDigit("405", "tax");
@@ -1208,6 +1255,7 @@ export async function vatReport(ctx: Ctx, from: string, to: string) {
     inputTax = digit400 + digit405 + digit410 - digit415 - digit420 + otherPurchaseInputTax;
   }
 
+  const oldForm = to < "2024-01-01";
   const digits = {
     "200": digit200,
     "205": digit205,
@@ -1227,16 +1275,22 @@ export async function vatReport(ctx: Ctx, from: string, to: string) {
     "312_tax": digit312_tax,
     "313": digit313,
     "313_tax": digit313_tax,
-    "322": digit322,
-    "322_tax": digit322_tax,
-    "332": digit332,
-    "332_tax": digit332_tax,
+    "322": oldForm ? netRate1 : 0,
+    "322_tax": oldForm ? netRate1Tax : 0,
+    "323": oldForm ? 0 : netRate1,
+    "323_tax": oldForm ? 0 : netRate1Tax,
+    "332": oldForm ? netRate2 : 0,
+    "332_tax": oldForm ? netRate2Tax : 0,
+    "333": oldForm ? 0 : netRate2,
+    "333_tax": oldForm ? 0 : netRate2Tax,
     "342": digit342,
     "342_tax": digit342_tax,
     "343": digit343,
     "343_tax": digit343_tax,
     "382": digit382,
     "382_tax": digit382_tax,
+    "383": digit383,
+    "383_tax": digit383_tax,
     "399": taxDue,
     "400": digit400,
     "405": digit405,
@@ -1251,6 +1305,8 @@ export async function vatReport(ctx: Ctx, from: string, to: string) {
   };
 
   const glRevenue = Number(glRevenueRaw ?? 0);
+  // Revenue accounts are kept net of VAT whatever the method.
+  const netTurnover = taxableSales.reduce((s, l) => s + l.base, 0);
   return {
     period: { from, to },
     method: accounting.vat_method,
@@ -1259,9 +1315,9 @@ export async function vatReport(ctx: Ctx, from: string, to: string) {
     totals: { taxDue, inputTax, payable: taxDue - inputTax },
     digits,
     reconciliation: {
-      vatTurnover: digits["200"],
+      vatTurnover: netTurnover,
       glRevenue,
-      difference: digits["200"] - glRevenue,
+      difference: netTurnover - glRevenue,
     },
   };
 }
@@ -1292,6 +1348,19 @@ export async function settleVat(ctx: Ctx, from: string, to: string): Promise<num
         : { debit_account_id: settlement, credit_account_id: account, amount: -amount, description: "VAT settlement" },
     );
   }
+  // With the net tax rate method less is owed than was charged: the difference stays as income, so that
+  // the settlement account owes exactly what the return declares.
+  const moved = [...byAccount.values()].reduce((s, amount) => s + amount, 0);
+  const kept = moved - report.totals.payable;
+  if (report.method === "net_tax_rate" && kept) {
+    const income = await ctx.db.value<number>("SELECT id FROM accounts WHERE number IN ('3809', '3800') ORDER BY number DESC LIMIT 1");
+    if (!income) throw new AppError("validation", "Account {number} is missing from the chart of accounts.", undefined, { number: "3809" });
+    lines.push(
+      kept > 0
+        ? { debit_account_id: settlement, credit_account_id: income, amount: kept, description: "Net tax rate difference" }
+        : { debit_account_id: income, credit_account_id: settlement, amount: -kept, description: "Net tax rate difference" },
+    );
+  }
   if (!lines.length) return null;
   return postEntry(ctx, { date: to, description: `VAT settlement ${from} – ${to}`, type: "vat_settlement", lines });
 }
@@ -1316,7 +1385,7 @@ export async function closeBusinessYear(ctx: Ctx, yearId: number): Promise<{ pro
 
   const statement = await incomeStatement(ctx, year.start_date, year.end_date, { compare: false });
   const profit = statement.result?.amount ?? 0;
-  const balances = (await accountBalances(ctx, year.start_date, year.end_date, { excludeClosing: true })).filter(
+  const balances = (await accountBalances(ctx, year.start_date, year.end_date, { excludeClosing: true, resultOnly: true })).filter(
     (b) => (b.type === "revenue" || b.type === "expense") && b.balance !== 0,
   );
   let entryId: number | null = null;
@@ -1390,9 +1459,13 @@ export async function carryForwardResult(
   return postEntry(ctx, { date: input.date, description: "Carry forward annual result", type: "closing", lines });
 }
 
+/** Balance sheet accounts that are not converted at the closing rate: VAT is owed in CHF, stock and fixed assets are carried at cost. */
+const NON_MONETARY_SQL = `(a.number LIKE '117%' OR a.number LIKE '220%' OR a.number LIKE '12%' OR a.number LIKE '13%' OR a.number LIKE '15%' OR a.number LIKE '16%' OR a.number LIKE '17%')`;
+
 /**
- * Revalues open foreign-currency balance sheet positions at the closing rate on `date`,
- * booking unrealized FX losses to 6906 and unrealized FX gains to 6956.
+ * Revalues open foreign-currency monetary positions at the closing rate on `date`,
+ * booking unrealized FX losses to 6906 and unrealized FX gains to 6956. Positions settled
+ * since the last revaluation are brought back to zero.
  */
 export async function revalueForeignCurrency(ctx: Ctx, date: string): Promise<number | null> {
   const accounting = await getSettings(ctx, "accounting");
@@ -1412,7 +1485,7 @@ export async function revalueForeignCurrency(ctx: Ctx, date: string): Promise<nu
   // 1. Dedicated foreign-currency balance sheet accounts (accounts.currency_code != baseCurrency).
   const fxAccounts = await ctx.db.all<{ id: number; number: string; currency_code: string }>(
     `SELECT id, number, currency_code FROM accounts
-     WHERE type IN ('asset', 'liability', 'equity') AND currency_code IS NOT NULL AND currency_code != '' AND currency_code != ?`,
+     WHERE type IN ('asset', 'liability') AND currency_code IS NOT NULL AND currency_code != '' AND currency_code != ?`,
     baseCurrency,
   );
   for (const acc of fxAccounts) {
@@ -1478,7 +1551,7 @@ export async function revalueForeignCurrency(ctx: Ctx, date: string): Promise<nu
        ) AS foreign_bal
      FROM postings p
      JOIN accounts a ON a.id = p.account_id
-     WHERE a.type IN ('asset', 'liability', 'equity')
+     WHERE a.type IN ('asset', 'liability') AND NOT ${NON_MONETARY_SQL}
        AND (a.currency_code IS NULL OR a.currency_code = '' OR a.currency_code = ?)
        AND p.currency_code != ?
        AND p.date <= ?
@@ -1489,10 +1562,8 @@ export async function revalueForeignCurrency(ctx: Ctx, date: string): Promise<nu
   );
   for (const r of multiRows) {
     const foreignBal = Number(r.foreign_bal ?? 0);
-    if (foreignBal === 0) continue;
     const carrying = Number(r.carrying ?? 0);
-    const rate = await getRate(r.currency_code);
-    const target = Math.round(foreignBal * rate);
+    const target = foreignBal ? Math.round(foreignBal * (await getRate(r.currency_code))) : 0;
     const diff = target - carrying;
     if (diff > 0) {
       lines.push({
@@ -1519,7 +1590,7 @@ export async function revalueForeignCurrency(ctx: Ctx, date: string): Promise<nu
   return postEntry(ctx, {
     date,
     description: `Foreign currency revaluation ${date}`,
-    type: "closing",
+    type: "fx_revaluation",
     currency: baseCurrency,
     exchangeRate: 1,
     lines,

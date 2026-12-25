@@ -1,12 +1,15 @@
 import { isRole, type Role } from "@batzio/core/permissions";
-import { N_, type TFunction } from "@batzio/i18n";
+import { createT, isLocale, N_, type TFunction } from "@batzio/i18n";
+import { MESSAGES } from "@batzio/i18n/messages";
 import { audit } from "./audit";
-import { createApiKey, inviteMember, removeMember, renameTenant, revokeApiKey, setMemberRole } from "./control";
+import { createApiKey, inviteMember, removeMember, renameTenant, revokeApiKey, setMemberRole, withdrawInvitation } from "./control";
 import { revokeOauthGrant } from "./oauth";
-import { assertCan, type Ctx } from "./ctx";
+import { assertCan, assertSignedIn, type Ctx } from "./ctx";
+import { assertNotDemo } from "./demo";
 import { inboxAddress, rotateInboxToken } from "./email/inbound";
+import { canSendEmail, sendMail } from "./email/outbound";
 import { attachFile, readFile } from "./files";
-import { getEnv } from "./env";
+import { getEnv, installationOrigin } from "./env";
 import { AppError } from "./errors";
 import { renderNumber } from "./numbering";
 import { translateField } from "./resources/client";
@@ -58,7 +61,12 @@ export const TEXT_LABELS: Record<keyof DocumentTexts, string> = {
 export const ACCOUNTING_FIELDS: FieldDef[] = [
   f.boolean("vat_registered", "Registered for VAT", { span: 2 }),
   f.enum("vat_method", "VAT method", [opt("effective", "Effective method"), opt("net_tax_rate", "Net tax rate method")], { span: 2 }),
-  f.enum("vat_period", "VAT period", [opt("quarterly", "Quarterly"), opt("semiannual", "Semi-annual"), opt("monthly", "Monthly")], { span: 2 }),
+  f.enum("vat_period", "VAT period", [opt("quarterly", "Quarterly"), opt("semiannual", "Semi-annual"), opt("monthly", "Monthly"), opt("annual", "Annual")], { span: 2 }),
+  f.enum("vat_accounting_type", "VAT is due", [opt("agreed", "When invoiced (agreed consideration)"), opt("collected", "When paid (collected consideration)")], { span: 2 }),
+  f.decimal("vat_net_tax_rate_1", "Net tax rate 1 (%)", { span: 2, description: "Only for the net tax rate method, as approved by the tax administration" }),
+  f.decimal("vat_net_tax_rate_2", "Net tax rate 2 (%)", { span: 2 }),
+  f.string("vat_activity_id_1", "Activity code 1", { span: 2, maxLength: 5, description: "5 characters, from the ESTV portal" }),
+  f.string("vat_activity_id_2", "Activity code 2", { span: 2, maxLength: 5 }),
   f.enum("chf_rounding", "Rounding", [opt("0.05", "5 Rappen (0.05)"), opt("0.01", "1 Rappen (0.01)")], { span: 2 }),
   f.int("default_payment_days", "Payment terms", { span: 2, description: "Days" }),
   f.int("quote_validity_days", "Quote validity (days)", { span: 2 }),
@@ -86,6 +94,7 @@ export async function saveSettingsGroup(ctx: Ctx, group: SettingsGroup, values: 
   for (const [k, v] of Object.entries(values)) clean[k] = typeof v === "string" ? v.trim() : v;
   if (group === "accounting") {
     for (const k of ["chf_rounding", "default_payment_days", "quote_validity_days", "reminder_days"]) if (k in clean) clean[k] = Number(clean[k]);
+    for (const k of ["vat_net_tax_rate_1", "vat_net_tax_rate_2"]) if (k in clean) clean[k] = clean[k] === null || clean[k] === "" ? null : Number(clean[k]);
     if (Array.isArray(clean.reminder_fees)) clean.reminder_fees = (clean.reminder_fees as unknown[]).map(Number);
     if ("vat_registered" in clean) clean.vat_registered = clean.vat_registered === true || clean.vat_registered === "true";
   }
@@ -127,32 +136,72 @@ export async function saveSequence(ctx: Ctx, key: string, format: string, nextVa
   return renderNumber(format, nextValue);
 }
 
-export async function inviteToCompany(ctx: Ctx, email: string, role: string): Promise<{ added: boolean; token?: string }> {
+/** Owners are only changed by owners: an administrator can neither appoint, demote nor remove one. */
+async function assertMayChange(ctx: Ctx, userId: string): Promise<void> {
+  if (ctx.role === "owner") return;
+  const role = await ctx.control.value<string>("SELECT role FROM memberships WHERE tenant_id = ? AND user_id = ?", ctx.tenant.id, userId);
+  if (role === "owner" || userId === ctx.user?.id) throw new AppError("forbidden", "Only owners can change this role.");
+}
+
+/** Creates an invitation and mails its link when this installation can send email. */
+export async function inviteToCompany(ctx: Ctx, email: string, role: string, origin?: string): Promise<{ token: string; sent: boolean }> {
   assertCan(ctx, "users", "write");
+  assertNotDemo(ctx.user?.email);
   if (!isRole(role)) throw new AppError("validation", "Unknown role.");
   if (role === "owner" && ctx.role !== "owner") throw new AppError("forbidden", "Only owners can invite owners.");
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new AppError("validation", "Enter a valid email.", { email: "Invalid" });
-  const r = await inviteMember(ctx.control, { tenantId: ctx.tenant.id, email, role, invitedBy: ctx.user!.id });
+  const { token } = await inviteMember(ctx.control, { tenantId: ctx.tenant.id, email, role, invitedBy: ctx.user?.id ?? ctx.actor.id ?? "system" });
   await audit(ctx, { action: "invite_member", resource: "users", summary: `Invited ${email} as ${role}` });
-  return r.added ? { added: true } : { added: false, token: r.token };
+  const sent = await sendInvitation(ctx, email, token, origin).catch((error) => {
+    console.error("invitation mail failed", error);
+    return false;
+  });
+  return { token, sent };
+}
+
+async function sendInvitation(ctx: Ctx, email: string, token: string, origin?: string): Promise<boolean> {
+  const base = installationOrigin(origin);
+  if (!base || !canSendEmail()) return false;
+  const company = await getSettings(ctx, "company");
+  const t = createT(MESSAGES[isLocale(company.language) ? company.language : "en"]);
+  const vars = { name: ctx.user?.name ?? ctx.tenant.name, company: ctx.tenant.name };
+  await sendMail(ctx, {
+    to: email,
+    subject: t("{name} invited you to {company} on Batzio", vars),
+    text: [t("{name} invited you to work on {company} in Batzio.", vars), t("Accept the invitation (valid for 14 days):"), `${base}/signup?invite=${token}`].join("\n\n"),
+  });
+  return true;
+}
+
+export async function withdrawCompanyInvitation(ctx: Ctx, id: string): Promise<void> {
+  assertCan(ctx, "users", "write");
+  const inv = await withdrawInvitation(ctx.control, ctx.tenant.id, id);
+  if (!inv) throw new AppError("not_found", "This invitation no longer exists.");
+  await audit(ctx, { action: "withdraw_invitation", resource: "users", summary: `Invitation for ${inv.email} withdrawn` });
 }
 
 export async function changeMemberRole(ctx: Ctx, userId: string, role: string): Promise<void> {
   assertCan(ctx, "users", "write");
   if (!isRole(role)) throw new AppError("validation", "Unknown role.");
-  if ((role === "owner" || userId === ctx.user?.id) && ctx.role !== "owner") throw new AppError("forbidden", "Only owners can change this role.");
+  assertNotDemo(ctx.user?.email);
+  if (role === "owner" && ctx.role !== "owner") throw new AppError("forbidden", "Only owners can change this role.");
+  await assertMayChange(ctx, userId);
   await setMemberRole(ctx.control, ctx.tenant.id, userId, role as Role);
   await audit(ctx, { action: "change_role", resource: "users", resourceId: userId, summary: `Role changed to ${role}` });
 }
 
 export async function removeCompanyMember(ctx: Ctx, userId: string): Promise<void> {
   assertCan(ctx, "users", "write");
+  assertNotDemo(ctx.user?.email);
+  await assertMayChange(ctx, userId);
   await removeMember(ctx.control, ctx.tenant.id, userId);
   await audit(ctx, { action: "remove_member", resource: "users", resourceId: userId, summary: "Member removed" });
 }
 
 export async function issueApiKey(ctx: Ctx, name: string, scope: "read" | "write", role: string) {
   assertCan(ctx, "settings", "read");
+  assertSignedIn(ctx);
+  assertNotDemo(ctx.user?.email);
   if (!isRole(role)) throw new AppError("validation", "Unknown role.");
   const issued = await createApiKey(ctx.control, {
     tenantId: ctx.tenant.id,
@@ -187,6 +236,8 @@ export async function revokeCompanyApiKey(ctx: Ctx, id: string): Promise<void> {
 /** Issues a new secret inbox address; the old one stops working immediately. */
 export async function renewInboxAddress(ctx: Ctx): Promise<string | null> {
   assertCan(ctx, "settings", "write");
+  assertSignedIn(ctx);
+  assertNotDemo(ctx.user?.email);
   const token = await rotateInboxToken(ctx.control, ctx.tenant.id);
   await audit(ctx, { action: "update", resource: "settings", summary: "Inbox address renewed" });
   return inboxAddress({ slug: ctx.tenant.slug, inbox_token: token }, getEnv().EMAIL_DOMAIN);

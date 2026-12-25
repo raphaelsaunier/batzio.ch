@@ -1,5 +1,5 @@
 import { formatDate, today } from "@batzio/core/format";
-import { VAT_FORM_DIGITS } from "@batzio/core/swiss/vat";
+import { vatFormRows } from "@batzio/core/swiss/vat";
 import type { Area } from "@batzio/core/permissions";
 import { N_, type TFunction } from "@batzio/i18n";
 import { termFor } from "@batzio/i18n/glossary";
@@ -87,6 +87,27 @@ export interface ReportQuery {
   year?: number;
 }
 
+export interface ReportYear {
+  label: string;
+  from: string;
+  to: string;
+}
+
+/** The company's business years, newest first, for choosing a period. */
+export async function reportYears(ctx: Ctx): Promise<ReportYear[]> {
+  const rows = await ctx.db.all<{ start_date: string; end_date: string }>("SELECT start_date, end_date FROM business_years ORDER BY start_date DESC");
+  return rows.map((r) => {
+    const [a, b] = [r.start_date.slice(0, 4), r.end_date.slice(0, 4)];
+    return { label: a === b ? a : `${a}/${b.slice(2)}`, from: r.start_date, to: r.end_date };
+  });
+}
+
+/** What a report shows before anyone chose dates: the business year we are in, else the calendar year. */
+export function currentPeriod(years: ReportYear[], date = today()): { from: string; to: string } {
+  const year = years.find((y) => y.from <= date && y.to >= date);
+  return year ? { from: year.from, to: year.to } : { from: `${date.slice(0, 4)}-01-01`, to: `${date.slice(0, 4)}-12-31` };
+}
+
 const major = (cents: number | null | undefined) => (cents === null || cents === undefined ? null : Number(cents) / 100);
 
 export async function reportView(ctx: Ctx, id: string, query: ReportQuery, t: TFunction, company = ctx.tenant.name): Promise<ReportView> {
@@ -94,8 +115,9 @@ export async function reportView(ctx: Ctx, id: string, query: ReportQuery, t: TF
   if (!info) throw new AppError("not_found", "Unknown report {name}.", undefined, { name: id });
   assertCan(ctx, info.area, "read");
   const year = today().slice(0, 4);
-  const from = query.from ?? `${year}-01-01`;
-  const to = query.to ?? `${year}-12-31`;
+  const period = currentPeriod(info.params === "period" || info.params === "ledger" ? await reportYears(ctx) : []);
+  const from = query.from ?? period.from;
+  const to = query.to ?? period.to;
   const col = (label: string, type: ColumnType = "text"): ReportColumn => ({ label: t(label), type, term: termFor(label) });
   const range = `${formatDate(from)} – ${formatDate(to)}`;
   const base = { id, title: t(info.title), params: info.params, pdf: info.pdf, summary: [] as ReportView["summary"] };
@@ -157,51 +179,11 @@ export async function reportView(ctx: Ctx, id: string, query: ReportQuery, t: TF
       };
     }
     case "vat": {
-      const v = (await vatReport(ctx, from, to)) as Awaited<ReturnType<typeof vatReport>> & {
-        method?: "effective" | "net_tax_rate";
-        reconciliation?: { vatTurnover: number; glRevenue: number; difference: number };
-      };
-      const d = v.digits as Record<string, number>;
-      const num = (key: string) => d[key] ?? 0;
-      const nz = (key: string) => num(key) !== 0;
-      const nzPair = (key: string) => num(key) !== 0 || num(`${key}_tax`) !== 0;
-      const isNetTaxRate = v.method === "net_tax_rate";
-      const line = (digit: string, baseVal: number | null, taxVal: number | null, total = false): ReportRow => ({
-        cells: [digit, t(VAT_FORM_DIGITS[digit as keyof typeof VAT_FORM_DIGITS] ?? digit), major(baseVal), major(taxVal)],
-        style: total ? "total" : undefined,
-      });
-      const vatRows: ReportRow[] = [
-        line("200", num("200"), null),
-        ...(nz("205") ? [line("205", num("205"), null)] : []),
-        line("220", num("220"), null),
-        line("221", num("221"), null),
-        ...(nz("225") ? [line("225", num("225"), null)] : []),
-        line("230", num("230"), null),
-        ...(nz("235") ? [line("235", num("235"), null)] : []),
-        ...(nz("280") ? [line("280", num("280"), null)] : []),
-        line("289", num("289"), null),
-        line("299", num("299"), null, true),
-        ...(nzPair("302") ? [line("302", num("302"), num("302_tax"))] : []),
-        line("303", num("303"), num("303_tax")),
-        ...(nzPair("312") ? [line("312", num("312"), num("312_tax"))] : []),
-        line("313", num("313"), num("313_tax")),
-        ...(isNetTaxRate || nzPair("322") ? [line("322", num("322"), num("322_tax"))] : []),
-        ...(isNetTaxRate || nzPair("332") ? [line("332", num("332"), num("332_tax"))] : []),
-        ...(nzPair("342") ? [line("342", num("342"), num("342_tax"))] : []),
-        line("343", num("343"), num("343_tax")),
-        line("382", num("382"), num("382_tax")),
-        line("399", null, num("399"), true),
-        line("400", null, num("400")),
-        line("405", null, num("405")),
-        ...(nz("410") ? [line("410", null, num("410"))] : []),
-        ...(nz("415") ? [line("415", null, num("415"))] : []),
-        ...(nz("420") ? [line("420", null, num("420"))] : []),
-        line("479", null, num("479"), true),
-        line("500", null, num("500"), true),
-        line("510", null, num("510"), true),
-        ...(nz("900") ? [line("900", num("900"), null)] : []),
-        ...(nz("910") ? [line("910", num("910"), null)] : []),
-      ];
+      const v = await vatReport(ctx, from, to);
+      const vatRows: ReportRow[] = vatFormRows(v.digits, v.method).map((r) => ({
+        cells: [r.digit, t(r.label), major(r.base), major(r.tax)],
+        style: r.total ? "total" : undefined,
+      }));
       const tables: ReportTable[] = [
         {
           title: t("VAT return"),
@@ -230,9 +212,9 @@ export async function reportView(ctx: Ctx, id: string, query: ReportQuery, t: TF
         subtitle: range,
         query: { from, to },
         summary:
-          num("510") > 0
-            ? [{ label: t("VAT credit"), value: num("510") / 100, tone: "success" }]
-            : [{ label: t("VAT payable"), value: num("500") / 100 }],
+          v.digits["510"] > 0
+            ? [{ label: t("VAT credit"), value: v.digits["510"] / 100, tone: "success" }]
+            : [{ label: t("VAT payable"), value: v.digits["500"] / 100 }],
         tables,
       };
     }
@@ -317,10 +299,13 @@ export async function reportView(ctx: Ctx, id: string, query: ReportQuery, t: TF
         tables: [
           {
             columns: [col("Number", "code"), col(id === "receivables" ? "Customer" : "Supplier"), col("Date", "date"), col("Due", "date"), col("Days overdue", "number"), col("Total", "money"), col("Open", "money")],
-            rows: r.items.map((i) => ({
-              cells: [i.nr, i.contact, i.date, i.due_date, i.days_overdue || null, major(i.total), major(i.open)],
-              link: { resource: i.kind === "credit_note" ? "credit_notes" : defaultResource, id: i.id },
-            })),
+            rows: [
+              ...r.items.map((i) => ({
+                cells: [i.nr, i.contact, i.date, i.due_date, i.days_overdue || null, major(i.total), major(i.open)],
+                link: { resource: i.kind === "credit_note" ? "credit_notes" : defaultResource, id: i.id },
+              })),
+              ...(r.items.length ? [{ cells: [null, t("Total"), null, null, null, null, major(r.items.reduce((sum, i) => sum + i.open, 0))], style: "total" as const }] : []),
+            ],
           },
         ],
       };
@@ -353,10 +338,20 @@ export async function reportView(ctx: Ctx, id: string, query: ReportQuery, t: TF
         tables: [
           {
             columns: [col("Employee"), col("AHV number", "code"), col("Months", "number"), col("Gross", "money"), col("AHV/ALV", "money"), col("BVG", "money"), col("Withholding tax", "money"), col("Net", "money"), col("Employer cost", "money")],
-            rows: rows.map((r) => ({
+            rows: [
+              ...rows.map((r) => ({
               cells: [`${r.firstname} ${r.lastname}`, (r.ahv_number as string) ?? null, Number(r.months), major(Number(r.gross)), major(Number(r.social)), major(Number(r.bvg)), major(Number(r.withholding_tax)), major(Number(r.net)), major(Number(r.employer_cost))],
               link: { resource: "employees", id: Number(r.id) },
-            })),
+              })),
+              ...(rows.length > 1
+                ? [
+                    {
+                      cells: [t("Total"), null, null, ...(["gross", "social", "bvg", "withholding_tax", "net", "employer_cost"] as const).map((k) => major(rows.reduce((sum, r) => sum + Number(r[k]), 0)))],
+                      style: "total" as const,
+                    },
+                  ]
+                : []),
+            ],
           },
         ],
       };

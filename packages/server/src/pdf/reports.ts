@@ -1,5 +1,5 @@
 import { formatAmount, formatDate } from "@batzio/core/format";
-import { VAT_FORM_DIGITS } from "@batzio/core/swiss/vat";
+import { vatFormRows } from "@batzio/core/swiss/vat";
 import type { accountLedger, Report, trialBalance, vatReport } from "../accounting";
 import { getSettings } from "../settings";
 import type { Ctx } from "../ctx";
@@ -176,15 +176,6 @@ export async function renderVatPdf(ctx: Ctx, v: Awaited<ReturnType<typeof vatRep
     w.text(`VAT number: ${company.vat_number}`, w.margin.left, w.y, { size: 9 });
     w.y += 18;
   }
-  const d = v.digits as Record<string, number>;
-  const num = (key: string) => d[key] ?? 0;
-  const nz = (key: string) => num(key) !== 0;
-  const nzPair = (key: string) => num(key) !== 0 || num(`${key}_tax`) !== 0;
-  const row = (digit: string, base: number | null, tax: number | null, bold = false) => ({
-    cells: [digit, VAT_FORM_DIGITS[digit] ?? "", base === null ? "" : formatAmount(base), tax === null ? "" : formatAmount(tax)],
-    bold,
-    shade: bold,
-  });
   table(
     w,
     [
@@ -193,38 +184,11 @@ export async function renderVatPdf(ctx: Ctx, v: Awaited<ReturnType<typeof vatRep
       { label: `Turnover / base (${currency})`, width: 20, align: "right" },
       { label: `Tax (${currency})`, width: 18, align: "right" },
     ],
-    [
-      row("200", num("200"), null),
-      ...(nz("205") ? [row("205", num("205"), null)] : []),
-      row("220", num("220"), null),
-      row("221", num("221"), null),
-      ...(nz("225") ? [row("225", num("225"), null)] : []),
-      row("230", num("230"), null),
-      ...(nz("235") ? [row("235", num("235"), null)] : []),
-      ...(nz("280") ? [row("280", num("280"), null)] : []),
-      row("289", num("289"), null),
-      row("299", num("299"), null, true),
-      ...(nzPair("302") ? [row("302", num("302"), num("302_tax"))] : []),
-      row("303", num("303"), num("303_tax")),
-      ...(nzPair("312") ? [row("312", num("312"), num("312_tax"))] : []),
-      row("313", num("313"), num("313_tax")),
-      ...(isNetTaxRate || nzPair("322") ? [row("322", num("322"), num("322_tax"))] : []),
-      ...(isNetTaxRate || nzPair("332") ? [row("332", num("332"), num("332_tax"))] : []),
-      ...(nzPair("342") ? [row("342", num("342"), num("342_tax"))] : []),
-      row("343", num("343"), num("343_tax")),
-      row("382", num("382"), num("382_tax")),
-      row("399", null, num("399"), true),
-      row("400", null, num("400")),
-      row("405", null, num("405")),
-      ...(nz("410") ? [row("410", null, num("410"))] : []),
-      ...(nz("415") ? [row("415", null, num("415"))] : []),
-      ...(nz("420") ? [row("420", null, num("420"))] : []),
-      row("479", null, num("479"), true),
-      row("500", null, num("500"), true),
-      row("510", null, num("510"), true),
-      ...(nz("900") ? [row("900", num("900"), null)] : []),
-      ...(nz("910") ? [row("910", num("910"), null)] : []),
-    ],
+    vatFormRows(v.digits, v.method).map((r) => ({
+      cells: [r.digit, r.label, r.base === null ? "" : formatAmount(r.base), r.tax === null ? "" : formatAmount(r.tax)],
+      bold: r.total,
+      shade: r.total,
+    })),
   );
   if (w.remaining() < 60) w.addPage();
   w.y += 16;

@@ -1,11 +1,11 @@
 import { AREAS, ROLE_PERMISSIONS } from "@batzio/core/permissions";
 import { audit } from "../audit";
 import { createRecord, deleteRecord, updateRecord } from "../crud";
-import { assertCan, type Ctx } from "../ctx";
+import { assertCan, canCtx, type Ctx } from "../ctx";
 import { AppError, notFound } from "../errors";
-import { fileResponse, storeFile } from "../files";
+import { canOpenFile, fileResponse, storeFile, visibleFilesSql } from "../files";
 import { previewNumber } from "../numbering";
-import { getResource } from "../resources/registry";
+import { getResource, listResources } from "../resources/registry";
 import type { Row } from "../resources/types";
 import { getSettings } from "../settings";
 import { loadExtras, saveExtras } from "./extras";
@@ -85,54 +85,90 @@ const REF_CLASS: Record<string, string> = {
   payroll: "Payroll",
   vat_settlement: "VatSettlement",
   opening: "OpeningEntry",
+  fx_revaluation: "ManualEntry",
   closing: "ClosingEntry",
   reversal: "ManualEntry",
 };
 
+/** VAT rows need ids of their own next to the rows they belong to. */
+const VAT_ROW = 1_000_000_000;
+
+/** The journal as it is booked: a line with VAT gives one row for the net amount and one for the VAT. */
 async function journal(c: CompatCall) {
   assertCan(c.ctx, "accounting", "read");
   const { limit, offset } = paging(c.query);
   const where: string[] = [];
   const args: unknown[] = [];
   if (c.query.get("from")) {
-    where.push("e.date >= ?");
+    where.push("date >= ?");
     args.push(c.query.get("from"));
   }
   if (c.query.get("to")) {
-    where.push("e.date <= ?");
+    where.push("date <= ?");
     args.push(c.query.get("to"));
   }
   if (c.query.get("account_uuid")) {
     const id = idFromUuid(c.query.get("account_uuid"), TAG.account);
-    where.push("(l.debit_account_id = ? OR l.credit_account_id = ?)");
+    where.push("(debit_account_id = ? OR credit_account_id = ?)");
     args.push(id, id);
   }
+  const vat = "postings v ON v.entry_id = l.entry_id AND v.line_id = l.id AND v.tax_role = 'tax'";
   const rows = await c.ctx.db.all<Row>(
-    `SELECT l.*, e.date, e.type, e.currency_code, e.exchange_rate, e.description AS entry_description
-       FROM journal_lines l JOIN journal_entries e ON e.id = l.entry_id
+    `WITH rows AS (
+       SELECT l.id, 0 AS part, l.entry_id, l.sort, l.description, l.debit_account_id, l.credit_account_id,
+         l.amount - CASE WHEN t.is_reverse_charge = 1 THEN 0 ELSE COALESCE(v.debit + v.credit, 0) END AS amount,
+         (SELECT b.amount_foreign FROM postings b WHERE b.entry_id = l.entry_id AND b.line_id = l.id AND (b.tax_role = 'base' OR (l.tax_id IS NULL AND b.debit != 0)) LIMIT 1) AS amount_foreign
+       FROM journal_lines l LEFT JOIN ${vat} LEFT JOIN taxes t ON t.id = v.tax_id
+       UNION ALL
+       SELECT l.id + ${VAT_ROW}, 1, l.entry_id, l.sort, l.description,
+         CASE WHEN v.debit != 0 THEN v.account_id ELSE v.contra_account_id END,
+         CASE WHEN v.debit != 0 THEN v.contra_account_id ELSE v.account_id END,
+         v.debit + v.credit, v.amount_foreign
+       FROM journal_lines l JOIN ${vat}
+     )
+     SELECT * FROM (
+       SELECT rows.*, e.date, e.type, e.source_type, e.source_id, e.currency_code, e.exchange_rate, e.description AS entry_description,
+         CASE e.type WHEN 'payment' THEN (SELECT MIN(id) FROM document_payments WHERE journal_entry_id = e.id)
+                     WHEN 'bill_payment' THEN (SELECT MIN(id) FROM outgoing_payments WHERE journal_entry_id = e.id) END AS payment_id
+       FROM rows JOIN journal_entries e ON e.id = rows.entry_id)
       ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
-      ORDER BY e.date, l.entry_id, l.sort, l.id LIMIT ? OFFSET ?`,
+      ORDER BY date, entry_id, sort, id LIMIT ? OFFSET ?`,
     ...args,
     limit,
     offset,
   );
   const base = await currencyId(c.ctx, "CHF");
+  /** What a booking belongs to, or the booking itself. */
+  const reference = (r: Row): { ref_id: number; ref_uuid: string } => {
+    const [tag, id] =
+      r.type === "bill" && r.source_id
+        ? [TAG.bill, r.source_id]
+        : r.type === "bill_payment" && r.payment_id
+          ? [TAG.outgoing_payment, r.payment_id]
+          : r.type === "expense" && r.source_id
+            ? [TAG.expense, r.source_id]
+            : [TAG.journal, r.entry_id];
+    const record = r.type === "payment" ? r.payment_id : r.type === "invoice" || r.type === "credit_note" ? r.source_id : null;
+    return { ref_id: Number(record ?? id), ref_uuid: uuidFor(tag, Number(id))! };
+  };
   return Promise.all(
-    rows.map(async (r) => ({
-      id: r.id,
-      ref_id: r.entry_id,
-      ref_uuid: uuidFor(TAG.journal, Number(r.entry_id)),
-      ref_class: REF_CLASS[String(r.type)] ?? "ManualEntry",
-      date: date(r.date),
-      debit_account_id: r.debit_account_id,
-      credit_account_id: r.credit_account_id,
-      description: r.description ?? r.entry_description ?? "",
-      amount: Number(r.amount) / 100,
-      currency_id: await currencyId(c.ctx, r.currency_code ?? "CHF"),
-      currency_factor: Number(r.exchange_rate ?? 1),
-      base_currency_id: base,
-      base_currency_amount: (Number(r.amount) / 100) * Number(r.exchange_rate ?? 1),
-    })),
+    rows.map(async (r) => {
+      const foreign = r.amount_foreign !== null && r.currency_code !== "CHF";
+      return {
+        id: r.id,
+        ...reference(r),
+        ref_class: REF_CLASS[String(r.type)] ?? "ManualEntry",
+        date: date(r.date),
+        debit_account_id: r.debit_account_id,
+        credit_account_id: r.credit_account_id,
+        description: r.description ?? r.entry_description ?? "",
+        amount: Number(foreign ? r.amount_foreign : r.amount) / 100,
+        currency_id: foreign ? await currencyId(c.ctx, r.currency_code) : base,
+        currency_factor: foreign ? Number(r.exchange_rate ?? 1) : 1,
+        base_currency_id: base,
+        base_currency_amount: Number(r.amount) / 100,
+      };
+    }),
   );
 }
 
@@ -165,7 +201,7 @@ async function readManualEntry(ctx: Ctx, r: Row): Promise<Row> {
       currency_id: currency,
       base_currency_id: base,
       currency_factor: Number(r.exchange_rate ?? 1),
-      base_currency_amount: (Number(l.amount) / 100) * Number(r.exchange_rate ?? 1),
+      base_currency_amount: Number(l.amount) / 100,
       created_by_user_id: creator,
       edited_by_user_id: creator,
     })),
@@ -564,15 +600,22 @@ async function fileList(c: CompatCall, searchBody?: unknown) {
   assertCan(c.ctx, "files", "read");
   const { limit, offset } = paging(c.query, 2000, 100);
   const s = searchBody !== undefined ? searchWhere(searchBody, fileMapping.columns) : { sql: [], args: [] };
+  const visible = visibleFilesSql(c.ctx);
+  if (visible) s.sql.push(visible);
   const rows = await selectRows(c.ctx, fileMapping, { where: s.sql, args: s.args, order: orderBy(c.query.get("order_by"), fileMapping.columns, "id") });
   const state = c.query.get("archived_state") ?? "all";
   const wired = await Promise.all(rows.map((r) => readFile3(c.ctx, r)));
   return wired.filter((f) => state === "all" || (state === "archived") === f.is_archived).slice(offset, offset + limit);
 }
 
+/** Everyone sees who works here (integrations match people by id); addresses only with access to the team page. */
+const shownTo = <T extends { user_id: string; email: string }>(ctx: Ctx, m: T): T =>
+  canCtx(ctx, "users", "read") || m.user_id === ctx.user?.id ? m : { ...m, email: "" };
+
 async function fileUsage(ctx: Ctx, r: Row) {
   if (!r.ref_type || !r.ref_id) throw notFound("File usage");
-  const ref = await ctx.db.first<Row>(`SELECT * FROM ${String(r.ref_type).replace(/\W/g, "")} WHERE id = ?`, r.ref_id).catch(() => null);
+  const res = listResources().find((x) => x.name === r.ref_type || x.table === r.ref_type);
+  const ref = res && canCtx(ctx, res.area, "read") ? await ctx.db.first<Row>(`SELECT * FROM ${res.table} WHERE id = ?`, r.ref_id) : null;
   const classes: Record<string, string> = { documents: "KbInvoice", bills: "KbBill", expenses: "KbExpense", journal_entries: "ManualEntry", contacts: "Contact" };
   return {
     id: Number(r.ref_id),
@@ -585,7 +628,9 @@ async function fileUsage(ctx: Ctx, r: Row) {
 function fileRoutes(): Route[] {
   const one = async (c: CompatCall) => {
     assertCan(c.ctx, "files", "read");
-    return loadRow(c.ctx, fileMapping, pathId(c, "file_id"));
+    const row = await loadRow(c.ctx, fileMapping, pathId(c, "file_id"));
+    if (!canOpenFile(c.ctx, row)) throw notFound("File");
+    return row;
   };
   return [
     route("GET", "/3.0/files", (c) => fileList(c)),
@@ -731,18 +776,20 @@ async function purchaseOrderInput(ctx: Ctx, b: Row, existing: Row | null): Promi
   return out;
 }
 
+export const purchaseOrderMapping: Mapping = {
+  table: "documents",
+  area: "purchases",
+  resource: "purchase_orders",
+  label: "Purchase order",
+  scope: { kind: "purchase_order" },
+  columns: { id: "id", document_nr: "nr", title: "title", contact_id: "contact_id", is_valid_from: "date", updated_at: "updated_at" },
+  read: (r, ctx) => readPurchaseOrder(ctx, r),
+  write: (b, ctx, existing) => purchaseOrderInput(ctx, b, existing),
+};
+
 function purchaseOrderRoutes(): Route[] {
   const res = getResource("purchase_orders")!;
-  const m: Mapping = {
-    table: "documents",
-    area: "purchases",
-    resource: "purchase_orders",
-    label: "Purchase order",
-    scope: { kind: "purchase_order" },
-    columns: { id: "id", document_nr: "nr", title: "title", contact_id: "contact_id", is_valid_from: "date", updated_at: "updated_at" },
-    read: (r, ctx) => readPurchaseOrder(ctx, r),
-    write: (b, ctx, existing) => purchaseOrderInput(ctx, b, existing),
-  };
+  const m = purchaseOrderMapping;
   const id = (c: CompatCall) => pathId(c, "purchase_order_id");
   return [
     route("GET", "/3.0/purchase_orders", (c) => listWire(c, m)),
@@ -792,7 +839,7 @@ export function v3Routes(): Route[] {
     }),
     route("GET", "/3.0/users", async (c) => {
       const { limit, offset } = paging(c.query);
-      return (await members(c.ctx)).slice(offset, offset + limit).map((m) => userWire(m));
+      return (await members(c.ctx)).slice(offset, offset + limit).map((m) => userWire(shownTo(c.ctx, m)));
     }),
     route("GET", "/3.0/users/me", async (c) => {
       const me = (await members(c.ctx)).find((m) => m.user_id === c.ctx.user?.id);
@@ -801,7 +848,7 @@ export function v3Routes(): Route[] {
     route("GET", "/3.0/users/{user_id}", async (c) => {
       const m = (await members(c.ctx)).find((x) => userNumber(x.user_id) === Number(c.params.user_id));
       if (!m) throw notFound("User");
-      return userWire(m);
+      return userWire(shownTo(c.ctx, m));
     }),
     ...crud("/3.0/fictional_users", "fictional_user_id", fictionalMapping, ["list", "create", "show", "edit", "delete"], { edit: "PATCH" }),
     ...fileRoutes(),

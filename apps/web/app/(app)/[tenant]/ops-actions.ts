@@ -5,17 +5,12 @@ import { scanDuplicates } from "@batzio/server/duplicates";
 import { verifyAuditLog } from "@batzio/server/audit";
 import { importStatements, parseCamt, parseCsv } from "@batzio/server/banking";
 import { assertCan } from "@batzio/server/ctx";
-import { errorText, toAppError } from "@batzio/server/errors";
+import { failed } from "@/lib/server/action";
 import { getT } from "@/lib/i18n/server";
 import { runPayroll } from "@batzio/server/payroll";
 import { remindOverdue, runRecurring } from "@batzio/server/sales";
 import { tenantCtx } from "@/lib/server/session";
 import type { ActionResponse } from "./actions";
-
-const fail = async (error: unknown): Promise<ActionResponse> => {
-  const e = toAppError(error);
-  return { ok: false, error: errorText(e, await getT()), fields: e.fields };
-};
 
 export async function remindOverdueAction(tenant: string): Promise<ActionResponse> {
   try {
@@ -26,7 +21,7 @@ export async function remindOverdueAction(tenant: string): Promise<ActionRespons
     const t = await getT();
     return { ok: true, message: n ? t("{n} reminder(s) created.", { n }) : t("No overdue invoices need a reminder.") };
   } catch (e) {
-    return fail(e);
+    return failed(e);
   }
 }
 
@@ -39,7 +34,7 @@ export async function runRecurringAction(tenant: string): Promise<ActionResponse
     const t = await getT();
     return { ok: true, message: ids.length ? t("{n} invoice(s) created from recurring orders.", { n: ids.length }) : t("No recurring invoices are due.") };
   } catch (e) {
-    return fail(e);
+    return failed(e);
   }
 }
 
@@ -52,7 +47,7 @@ export async function runPayrollAction(tenant: string, year: number, month: numb
     const t = await getT();
     return { ok: true, message: r.skipped ? t("{n} payslip(s) created, {skipped} already existed.", { n: r.created, skipped: r.skipped }) : t("{n} payslip(s) created.", { n: r.created }), redirect: `/${tenant}/payslips?year=${year}&month=${month}` };
   } catch (e) {
-    return fail(e);
+    return failed(e);
   }
 }
 
@@ -66,7 +61,7 @@ export async function verifyAuditAction(tenant: string): Promise<ActionResponse>
       ? { ok: true, message: t("Audit chain intact: {n} entries verified.", { n: v.checked }) }
       : { ok: false, error: t("Audit chain broken at entry #{id} ({n} entries verified before).", { id: v.brokenAt ?? "?", n: v.checked }) };
   } catch (e) {
-    return fail(e);
+    return failed(e);
   }
 }
 
@@ -79,7 +74,7 @@ export async function scanDuplicatesAction(tenant: string): Promise<ActionRespon
     const t = await getT();
     return { ok: true, message: t("{n} possible duplicates found.", { n: flagged }) };
   } catch (e) {
-    return fail(e);
+    return failed(e);
   }
 }
 
@@ -100,6 +95,6 @@ export async function importStatementAction(tenant: string, form: FormData): Pro
       redirect: `/${tenant}/bank_transactions`,
     };
   } catch (e) {
-    return fail(e);
+    return failed(e);
   }
 }

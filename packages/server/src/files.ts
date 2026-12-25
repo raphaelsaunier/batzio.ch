@@ -2,7 +2,8 @@ import { audit } from "./audit";
 import { uuid } from "./auth/crypto";
 import { contentDisposition, safeFileName } from "./disposition";
 import { fileFingerprint, flagDuplicates } from "./duplicates";
-import type { Ctx } from "./ctx";
+import { can, type Area } from "@batzio/core/permissions";
+import { assertCan, canCtx, type Ctx } from "./ctx";
 import type { Row } from "./resources/types";
 import { AppError } from "./errors";
 
@@ -57,17 +58,50 @@ export async function storeFile(
   return row;
 }
 
+/** What a file is attached to decides who may open it: a payslip stays with those who may see payroll. */
+const FILE_AREAS: Partial<Record<Area, string[]>> = {
+  payroll: ["employees", "payslips", "absences"],
+  banking: ["bank_accounts", "bank_transactions", "outgoing_payments"],
+  accounting: ["journal_entries", "accounts", "business_years", "vat_periods", "assets"],
+  purchases: ["bills", "expenses", "purchase_orders"],
+  sales: ["documents", "invoices", "quotes", "orders", "deliveries", "credit_notes", "reminders"],
+  projects: ["projects", "timesheets", "tasks"],
+  contacts: ["contacts"],
+  inventory: ["items"],
+};
+
+const hiddenRefTypes = (ctx: Ctx) => (Object.entries(FILE_AREAS) as [Area, string[]][]).filter(([area]) => !can(ctx.role, area, "read")).flatMap(([, types]) => types);
+
+export function canOpenFile(ctx: Ctx, file: { ref_type?: unknown }): boolean {
+  return canCtx(ctx, "files", "read") && (!file.ref_type || !hiddenRefTypes(ctx).includes(String(file.ref_type)));
+}
+
+/** The same rule as a condition for lists of files. */
+export function visibleFilesSql(ctx: Ctx): string | null {
+  const hidden = hiddenRefTypes(ctx);
+  return hidden.length ? `(ref_type IS NULL OR ref_type NOT IN (${hidden.map((t) => `'${t}'`).join(", ")}))` : null;
+}
+
+/** Types a browser may show in place. Anything else could run scripts with the viewer's sign-in and is only offered as a download. */
+const SHOWN_INLINE = new Set(["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp"]);
+
 export async function fileResponse(ctx: Ctx, id: number, inline = true): Promise<Response> {
+  assertCan(ctx, "files", "read");
   const row = await ctx.db.first<FileRow>("SELECT * FROM files WHERE id = ?", id);
-  if (!row) throw new AppError("not_found", "File not found.");
+  if (!row || !canOpenFile(ctx, row)) throw new AppError("not_found", "File not found.");
   if (!row.storage_key.startsWith(`${ctx.tenant.id}/`)) throw new AppError("forbidden", "File belongs to another company.");
   const object = await bucket(ctx).get(row.storage_key);
   if (!object) throw new AppError("not_found", "File content is missing from storage.");
+  const type = (row.mime_type ?? object.httpMetadata?.contentType ?? "").split(";")[0].trim().toLowerCase();
+  const shown = SHOWN_INLINE.has(type);
   return new Response(object.body, {
     headers: {
-      "Content-Type": row.mime_type ?? object.httpMetadata?.contentType ?? "application/octet-stream",
-      "Content-Disposition": contentDisposition(row.name, inline),
+      "Content-Type": shown ? type : "application/octet-stream",
+      "Content-Disposition": contentDisposition(row.name, inline && shown),
       "Cache-Control": "private, max-age=300",
+      "X-Content-Type-Options": "nosniff",
+      // Browsers refuse to show a PDF inside a sandbox; images need nothing but themselves.
+      ...(type === "application/pdf" ? {} : { "Content-Security-Policy": "default-src 'none'; sandbox" }),
     },
   });
 }
@@ -79,7 +113,7 @@ export async function deleteStoredObject(ctx: Ctx, key: string): Promise<void> {
 /** Loads a stored file's metadata and bytes (tenant-checked). */
 export async function readFile(ctx: Ctx, id: number): Promise<{ row: FileRow & { anthropic_file_id?: string | null; sha256?: string | null }; bytes: Uint8Array }> {
   const row = await ctx.db.first<FileRow & { anthropic_file_id: string | null; sha256: string | null }>("SELECT * FROM files WHERE id = ?", id);
-  if (!row) throw new AppError("not_found", "File not found.");
+  if (!row || !canOpenFile(ctx, row)) throw new AppError("not_found", "File not found.");
   if (!row.storage_key.startsWith(`${ctx.tenant.id}/`)) throw new AppError("forbidden", "File belongs to another company.");
   const object = await bucket(ctx).get(row.storage_key);
   if (!object) throw new AppError("not_found", "File content is missing from storage.");

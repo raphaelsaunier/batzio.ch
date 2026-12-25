@@ -301,8 +301,8 @@ export async function historyEntry(ctx: Ctx, t: T, id: number): Promise<HistoryE
 async function describeRows(ctx: Ctx, t: T, rows: AuditRow[]): Promise<HistoryEntry[]> {
   if (!rows.length) return [];
   const undone = await ctx.db.all<{ id: number; rollback_of: number }>(
-    `SELECT id, rollback_of FROM audit_log WHERE rollback_of IN (${rows.map(() => "?").join(",")})`,
-    ...rows.map((r) => r.id),
+    `SELECT id, rollback_of FROM audit_log WHERE rollback_of IN (SELECT value FROM json_each(?))`,
+    JSON.stringify(rows.map((r) => r.id)),
   );
   const undoneBy = new Map(undone.map((u) => [u.rollback_of, u.id]));
   // Only the newest change of each record can be undone; checking it needs a read of the record.

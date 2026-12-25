@@ -75,7 +75,7 @@ export async function fetchRecords(tenant: string, resource: string, signal?: Ab
   const labels: Labels = {};
   let total = 0;
   for (let offset = 0; offset < MAX_LOCAL_ROWS; offset += PAGE) {
-    const res = await fetch(`/api/v1/app/records/${resource}?shape=db&limit=${PAGE}&offset=${offset}`, {
+    const res = await fetch(`/api/v1/app/records/${resource}?shape=db&limit=${PAGE}&offset=${offset}${offset ? "&count=0" : ""}`, {
       headers: { "X-Tenant": tenant, Accept: "application/json" },
       credentials: "same-origin",
       signal,
@@ -84,7 +84,7 @@ export async function fetchRecords(tenant: string, resource: string, signal?: Ab
     const { data } = (await res.json()) as {
       data: { rows: Record<string, unknown>[]; labels: Labels; titles: Record<string, string>; total: number };
     };
-    total = data.total;
+    if (offset === 0) total = data.total;
     for (const [field, map] of Object.entries(data.labels)) labels[field] = { ...labels[field], ...map };
     for (const row of data.rows) rows.push(enrich(row, data.titles, data.labels));
     if (data.rows.length < PAGE || rows.length >= total) break;
@@ -141,7 +141,7 @@ export function warmRecords(queryClient: QueryClient, tenant: string, resource: 
   return queryClient.prefetchQuery({
     queryKey: recordsKey(tenant, resource),
     queryFn: ({ signal }) => fetchRecords(tenant, resource, signal),
-    staleTime: 60_000,
+    staleTime: 5 * 60_000,
   });
 }
 

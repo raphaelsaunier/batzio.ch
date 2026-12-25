@@ -62,8 +62,10 @@ export async function appendMessage(ctx: Ctx, threadId: string, role: "user" | "
   return res.lastRowId;
 }
 
-export async function updateDisplay(ctx: Ctx, messageId: number, display: Display): Promise<void> {
-  await ctx.db.run("UPDATE agent_messages SET display = ? WHERE id = ?", JSON.stringify(display), messageId);
+/** Replaces what is shown for a message, unless someone else changed it since it was read. */
+export async function replaceDisplay(ctx: Ctx, messageId: number, from: Display, to: Display): Promise<boolean> {
+  const res = await ctx.db.run("UPDATE agent_messages SET display = ? WHERE id = ? AND display = ?", JSON.stringify(to), messageId, JSON.stringify(from));
+  return res.changes > 0;
 }
 
 /** Threads of the current user (newest first) with their opening line. */

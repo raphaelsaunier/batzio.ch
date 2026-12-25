@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { calculateDocument, splitAmount } from "@batzio/core/calc/documents";
-import { BVG_LIMITS, calculatePayslip, coordinatedSalary } from "@batzio/core/calc/payroll";
+import { bvgLimits, calculatePayslip, coordinatedSalary } from "@batzio/core/calc/payroll";
 import { vatFromGross, vatFromNet } from "@batzio/core/money";
 import { sanitizeSpsText } from "@batzio/core/swiss/qr-bill";
 import { createQrReference, isValidQrReference, isValidScorReference } from "@batzio/core/swiss/references";
@@ -26,8 +26,9 @@ import { openItems } from "../src/dashboard";
 import { exportAuditArchive, exportVatXml } from "../src/exports";
 import { storeFile } from "../src/files";
 import { nextNumber } from "../src/numbering";
-import { finalizePayslip, runPayroll, scheduleSalaryPayment } from "../src/payroll";
+import { finalizePayslip, revertPayslip, runPayroll, scheduleSalaryPayment } from "../src/payroll";
 import { bookBill, bookExpense, payBill } from "../src/purchases";
+import { currentPeriod, reportYears } from "../src/reports";
 import { getResource } from "../src/resources/registry";
 import { applyCreditNote, createReminder, issueDocument, markSent, recordPayment, revertToDraft, sendReminder, writeOff } from "../src/sales";
 import { seedDemo } from "../src/seed";
@@ -38,6 +39,19 @@ import { makeCtx } from "./helpers/tenant";
  * Swiss bookkeeping and VAT rules the engine must keep (OR 957 ff., GeBüV,
  * MWSTG/MWSTV, BVG/AHVG), checked against worked examples.
  */
+
+describe("report periods", () => {
+  it("opens on the business year we are in, also when it is not a calendar year", async () => {
+    const ctx = await makeCtx();
+    await ctx.db.run("DELETE FROM business_years");
+    await ctx.db.run("INSERT INTO business_years (name, start_date, end_date, status) VALUES ('A', '2025-07-01', '2026-06-30', 'open'), ('B', '2026-07-01', '2027-06-30', 'open')");
+    const years = await reportYears(ctx);
+    expect(years.map((y) => y.label)).toEqual(["2026/27", "2025/26"]);
+    expect(currentPeriod(years, "2026-03-31")).toEqual({ from: "2025-07-01", to: "2026-06-30" });
+    expect(currentPeriod(years, "2026-07-01")).toEqual({ from: "2026-07-01", to: "2027-06-30" });
+    expect(currentPeriod(years, "2024-02-01")).toEqual({ from: "2024-01-01", to: "2024-12-31" });
+  });
+});
 
 describe("VAT amounts", () => {
   it("matches the ESTV examples for net and gross prices at every 2024+ rate", () => {
@@ -80,11 +94,16 @@ describe("VAT amounts", () => {
 
 describe("payroll (2026)", () => {
   it("bases BVG on the coordinated salary of the mandatory scheme", () => {
-    expect(BVG_LIMITS).toMatchObject({ entryThreshold: 2_268_000, coordinationDeduction: 2_646_000, maxCoordinated: 6_426_000, minCoordinated: 378_000 });
-    expect(coordinatedSalary(8_000_000)).toBe(5_354_000); // 80'000 − 26'460
-    expect(coordinatedSalary(2_000_000)).toBe(0); // below the entry threshold
-    expect(coordinatedSalary(2_800_000)).toBe(378_000); // at least the minimum
-    expect(coordinatedSalary(15_000_000)).toBe(6_426_000); // capped
+    expect(bvgLimits(2026)).toMatchObject({ entryThreshold: 2_268_000, coordinationDeduction: 2_646_000, maxCoordinated: 6_426_000, minCoordinated: 378_000 });
+    expect(coordinatedSalary(8_000_000, 2026)).toBe(5_354_000); // 80'000 − 26'460
+    expect(coordinatedSalary(2_000_000, 2026)).toBe(0); // below the entry threshold
+    expect(coordinatedSalary(2_800_000, 2026)).toBe(378_000); // at least the minimum
+    expect(coordinatedSalary(15_000_000, 2026)).toBe(6_426_000); // capped
+    // 2027: threshold 23'040, deduction 26'880, coordinated 3'840 to 65'280.
+    expect(coordinatedSalary(2_303_999, 2027)).toBe(0);
+    expect(coordinatedSalary(2_304_000, 2027)).toBe(384_000);
+    expect(coordinatedSalary(8_000_000, 2027)).toBe(5_312_000);
+    expect(coordinatedSalary(15_000_000, 2027)).toBe(6_528_000);
     const slip = calculatePayslip({ gross: 650_000, bvgRate: 5, nbuRate: 0, ktgRate: 0, withholdingTaxRate: 0, childAllowance: 0, bvgAnnualSalary: 650_000 * 13 });
     // (84'500 − 26'460) / 12 × 5 % = 241.83 → 241.85
     expect(slip.bvg).toBe(24_185);
@@ -346,6 +365,14 @@ describe("books", () => {
     expect(ret.alv).toBe(0);
     expect(ret.ahv).toBe(8_480); // 5.3% of (3'000 - 1'400) = 84.80
 
+    // The reference age counts from the month after the 65th birthday, not from January.
+    const turning65 = (payMonth: number) =>
+      calculatePayslip({ gross: 300_000, bvgRate: 0, nbuRate: 0, ktgRate: 0, withholdingTaxRate: 0, childAllowance: 0, birthday: "1961-06-15", payYear: 2026, payMonth });
+    expect(turning65(6).ahv).toBe(15_900);
+    expect(turning65(6).alv).toBeGreaterThan(0);
+    expect(turning65(7).ahv).toBe(8_480);
+    expect(turning65(7).alv).toBe(0);
+
     // Payroll finalization credits 2050 (not 1020) and splits 2270/2271/2272/2273
     const ctx = await makeCtx();
     const year = new Date().getUTCFullYear();
@@ -383,9 +410,12 @@ describe("books", () => {
     await runAction(ctx, getResource("outgoing_payments")!, payId, "mark_paid", { date: `${year}-01-31` });
     const balAfter = await accountBalances(ctx, `${year}-01-01`, `${year}-12-31`);
     expect(balAfter.find((b) => b.number === "2050")?.balance ?? 0).toBe(0);
+
+    // A payslip whose salary went out cannot quietly turn back into a draft.
+    await expect(revertPayslip(ctx, await getRecord(ctx, getResource("payslips")!, slip.id))).rejects.toThrow("already exported or paid");
   });
 
-  it("supports Bezugsteuer (382), 220 vs 221, Saldosteuersatz (322), mixed-VAT Skonto/write-off, and Umsatzabstimmung", async () => {
+  it("supports Bezugsteuer (383), 220 vs 221, Saldosteuersatz (323), mixed-VAT Skonto/write-off, and Umsatzabstimmung", async () => {
     const ctx = await makeCtx();
     const year = new Date().getUTCFullYear();
     const cust = await createRecord(ctx, getResource("contacts")!, { type: "company", name_1: "Mixed Corp" });
@@ -426,7 +456,7 @@ describe("books", () => {
     // Write off remainder across BOTH 8.1% and 2.6%
     await writeOff(ctx, await getRecord(ctx, getResource("invoices")!, Number(mixInv.id)), `${year}-04-20`);
 
-    // Reverse charge (Bezugsteuer 382)
+    // Reverse charge (Bezugsteuer 383)
     const bsBill = await createRecord(ctx, getResource("bills")!, {
       contact_id: sup.id,
       date: `${year}-04-12`,
@@ -438,8 +468,8 @@ describe("books", () => {
     const vr = await vatReport(ctx, `${year}-04-01`, `${year}-06-30`);
     expect(vr.digits["220"]).toBe(50_000);
     expect(vr.digits["221"]).toBe(30_000);
-    expect(vr.digits["382"]).toBe(100_000);
-    expect(vr.digits["382_tax"]).toBe(8_100);
+    expect(vr.digits["383"]).toBe(100_000);
+    expect(vr.digits["383_tax"]).toBe(8_100);
     expect(vr.digits["400"]).toBe(8_100);
     // Mixed invoice fully discounted + written off → 303_tax and 313_tax both reduced back to 0!
     expect(vr.digits["303_tax"]).toBe(0);
@@ -452,9 +482,14 @@ describe("books", () => {
     const settledId = await settleVat(ctx, `${year}-04-01`, `${year}-06-30`);
     expect(settledId).toBeTruthy();
 
-    // ESTV XML export
+    // ESTV XML export (eCH-0217)
+    await expect(exportVatXml(ctx, `${year}-04-01`, `${year}-06-30`)).rejects.toThrow(/VAT number/);
+    await saveSettings(ctx, "company", { vat_number: "CHE-109.322.551 MWST" });
     const vatXml = await exportVatXml(ctx, `${year}-04-01`, `${year}-06-30`);
-    expect(vatXml.xml).toContain("<digit382><base>1000.00</base><tax>81.00</tax></digit382>");
+    const compact = vatXml.xml.replace(/\s*\n\s*/g, "");
+    expect(compact).toContain("<eCH-0217:uid>CHE109322551</eCH-0217:uid>");
+    expect(compact).toContain("<eCH-0217:acquisitionTax><eCH-0217:taxRate>8.10</eCH-0217:taxRate><eCH-0217:turnover>1000.00</eCH-0217:turnover></eCH-0217:acquisitionTax>");
+    expect(compact).toContain("<eCH-0217:payableTax>0.00</eCH-0217:payableTax>");
 
     // Saldosteuersatz (SSS) mode
     await saveSettings(ctx, "accounting", { vat_method: "net_tax_rate", vat_net_tax_rate_1: 6.2 });
@@ -467,7 +502,7 @@ describe("books", () => {
     const sss = await vatReport(ctx, `${year}-07-01`, `${year}-09-30`);
     expect(sss.method).toBe("net_tax_rate");
     expect(sss.digits["479"]).toBe(0);
-    expect(sss.digits["322_tax"]).toBe(Math.round((108_100 * 6.2) / 100));
+    expect(sss.digits["323_tax"]).toBe(Math.round((108_100 * 6.2) / 100));
   });
 
   it("fixes QR prefix placement, SPS charset, SCOR persistence, camt.053 edge cases, overpayments & reminder fees", async () => {

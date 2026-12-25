@@ -1,12 +1,11 @@
 "use client";
 
 import { Check, Copy, RefreshCw } from "lucide-react";
-import { useState, useTransition } from "react";
-import { toast } from "@ui-sdk/react/toast";
+import { useState } from "react";
 import { rotateInboxAction } from "@/app/(app)/[tenant]/settings/actions";
+import { ConfirmButton } from "@/components/confirm-button";
 import { Batzi } from "@/components/fun/batzi";
 import { Button } from "@/components/ui/button";
-import { Spinner } from "@/components/ui/spinner";
 import { useT } from "@batzio/i18n/react";
 
 /** Batzi's status and the company's private email address. */
@@ -14,7 +13,6 @@ export function InboxCard({ tenant, address, agent, canWrite }: { tenant: string
   const t = useT();
   const [current, setCurrent] = useState(address);
   const [copied, setCopied] = useState(false);
-  const [pending, start] = useTransition();
   return (
     <div className="flex flex-col gap-5 sm:flex-row sm:items-start">
       <Batzi mood={agent ? "happy" : "sleepy"} className="size-14 shrink-0" />
@@ -48,23 +46,21 @@ export function InboxCard({ tenant, address, agent, canWrite }: { tenant: string
                   {copied ? <Check /> : <Copy />} {copied ? t("Copied") : t("Copy")}
                 </Button>
                 {canWrite && (
-                  <Button
-                    type="button"
+                  <ConfirmButton
                     size="sm"
                     variant="outline"
-                    disabled={pending}
-                    onClick={() =>
-                      start(async () => {
-                        const r = await rotateInboxAction(tenant);
-                        if (r.ok) {
-                          setCurrent(r.address ?? null);
-                          toast.success(r.message);
-                        } else toast.error(r.error);
-                      })
-                    }
+                    icon={<RefreshCw />}
+                    title={t("Get a new inbox address?")}
+                    description={t("The current address stops working at once. Suppliers who send bills to it need the new one.")}
+                    confirm={t("Get a new address")}
+                    run={async () => {
+                      const r = await rotateInboxAction(tenant);
+                      if (r.ok) setCurrent(r.address ?? null);
+                      return r;
+                    }}
                   >
-                    {pending ? <Spinner /> : <RefreshCw />} {t("New address")}
-                  </Button>
+                    {t("New address")}
+                  </ConfirmButton>
                 )}
               </div>
             </>

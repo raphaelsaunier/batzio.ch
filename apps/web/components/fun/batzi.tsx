@@ -71,7 +71,7 @@ export function Batzi({ mood = "happy", className, title }: { mood?: BatziMood; 
   })();
 
   return (
-    <svg viewBox="0 0 124 124" className={cn("size-16 shrink-0", className)} role="img" aria-label={title ?? `Batzi looks ${mood}`}>
+    <svg viewBox="0 0 124 124" className={cn("size-16 shrink-0", className)} {...(title ? { role: "img", "aria-label": title } : { "aria-hidden": true })}>
       <defs>
         <linearGradient id="batzi-rim" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0" stopColor="#b9d0ea" />

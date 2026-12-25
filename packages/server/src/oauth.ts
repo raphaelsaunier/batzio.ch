@@ -1,6 +1,6 @@
 import { isRole, minRole, type Role } from "@batzio/core/permissions";
 import { randomToken, sha256Hex, timingSafeEqual, toBase64Url, uuid } from "./auth/crypto";
-import { getMembership, getTenantById, getUser, type TenantRow, type UserRow } from "./control";
+import { getMembership, getTenantById, getUser, hitLimit, type TenantRow, type UserRow } from "./control";
 import type { Db } from "./db/db";
 import { openControlDb } from "./db/connections";
 import { getEnv } from "./env";
@@ -92,6 +92,7 @@ interface CodeRow {
   code_challenge: string;
   expires_at: string;
   used_at: string | null;
+  grant_id: string | null;
 }
 
 const nowIso = () => new Date().toISOString();
@@ -227,6 +228,7 @@ function clientUris(row: ClientRow): string[] {
 export async function registerOauthClient(db: Db, body: unknown): Promise<Record<string, unknown>> {
   const input = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
   const uris = Array.isArray(input.redirect_uris) ? input.redirect_uris.filter((x): x is string => typeof x === "string") : [];
+  if (uris.some((uri) => uri.length > 2000)) throw new OauthProtocolError("invalid_client_metadata", "Redirect addresses must be at most 2000 characters.");
   if (!uris.length || uris.length > 8) throw new OauthProtocolError("invalid_client_metadata", "redirect_uris must list one to eight addresses.");
   if (uris.some((uri) => !isAllowedRedirect(uri))) {
     throw new OauthProtocolError("invalid_client_metadata", "Redirect addresses must be https, or http on localhost.");
@@ -429,6 +431,8 @@ async function exchangeCode(db: Db, origin: string, form: URLSearchParams) {
   if (!sameResource(resource, origin)) throw new OauthProtocolError("invalid_target", "The resource is not this server.", 400);
   if (!VERIFIER.test(verifier)) throw new OauthProtocolError("invalid_grant", "code_verifier is not valid.");
   const row = await db.first<CodeRow>("SELECT * FROM oauth_codes WHERE id = ?", await sha256Hex(code));
+  // A code sent twice may have been stolen: what it was exchanged for stops working.
+  if (row?.used_at && row.grant_id) await revokeGrants(db, "id = ?", row.grant_id);
   if (!row || row.used_at || Date.parse(row.expires_at) < Date.now()) throw new OauthProtocolError("invalid_grant", "The authorization code is invalid or has expired.");
   if (row.client_id !== clientId || row.redirect_uri !== redirectUri) throw new OauthProtocolError("invalid_grant", "The authorization code does not match this client.");
   const expected = await pkce(verifier);
@@ -445,8 +449,20 @@ async function exchangeCode(db: Db, origin: string, form: URLSearchParams) {
     scope: row.scope,
     role: row.role,
   });
+  await db.run("UPDATE oauth_codes SET grant_id = ? WHERE id = ?", grantId, row.id);
   return tokenResponseFor(db, grantId, row.scope);
 }
+
+async function revokeGrants(db: Db, where: string, ...params: unknown[]): Promise<void> {
+  const now = nowIso();
+  await db.batch([
+    { sql: `UPDATE oauth_tokens SET revoked_at = ? WHERE revoked_at IS NULL AND grant_id IN (SELECT id FROM oauth_grants WHERE ${where})`, params: [now, ...params] },
+    { sql: `UPDATE oauth_grants SET revoked_at = ? WHERE revoked_at IS NULL AND ${where}`, params: [now, ...params] },
+  ]);
+}
+
+/** A client that lost the answer may send the old token again right away; later it counts as stolen. */
+const REUSE_GRACE_MS = 60_000;
 
 async function refresh(db: Db, form: URLSearchParams) {
   const raw = form.get("refresh_token") ?? "";
@@ -456,18 +472,31 @@ async function refresh(db: Db, form: URLSearchParams) {
     "SELECT id, grant_id, expires_at, revoked_at FROM oauth_tokens WHERE id = ? AND kind = 'refresh'",
     await sha256Hex(raw),
   );
+  if (token?.revoked_at && Date.now() - Date.parse(token.revoked_at) > REUSE_GRACE_MS) await revokeGrants(db, "id = ?", token.grant_id);
   if (!token || token.revoked_at || Date.parse(token.expires_at) < Date.now()) throw new OauthProtocolError("invalid_grant", "The refresh token is invalid or has expired.");
   const grant = await db.first<{ id: string; client_id: string; scope: string; revoked_at: string | null }>(
     "SELECT id, client_id, scope, revoked_at FROM oauth_grants WHERE id = ?",
     token.grant_id,
   );
   if (!grant || grant.revoked_at || grant.client_id !== clientId) throw new OauthProtocolError("invalid_grant", "The refresh token is no longer valid.");
+  // Only one of two simultaneous requests gets the new pair.
+  const spent = await db.run("UPDATE oauth_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL", nowIso(), token.id);
+  if (!spent.changes) throw new OauthProtocolError("invalid_grant", "The refresh token is no longer valid.");
   await db.run("UPDATE oauth_tokens SET revoked_at = ? WHERE grant_id = ? AND revoked_at IS NULL", nowIso(), grant.id);
   return tokenResponseFor(db, grant.id, grant.scope);
 }
 
-async function readForm(request: Request): Promise<URLSearchParams> {
+/** These endpoints answer anyone, so they read only as much as a real request needs. */
+async function readSmall(request: Request): Promise<string> {
+  const limit = 32 * 1024;
+  if (Number(request.headers.get("content-length") ?? 0) > limit) throw new OauthProtocolError("invalid_request", "The request is too large.", 413);
   const text = await request.text();
+  if (text.length > limit) throw new OauthProtocolError("invalid_request", "The request is too large.", 413);
+  return text;
+}
+
+async function readForm(request: Request): Promise<URLSearchParams> {
+  const text = await readSmall(request);
   const type = request.headers.get("content-type") ?? "";
   if (type.includes("application/json")) {
     let body: unknown = {};
@@ -521,8 +550,20 @@ export async function handleOauthHttp(request: Request): Promise<Response | null
     if (request.method === "GET" && path === "/.well-known/oauth-authorization-server") return json(authorizationServerMetadata(origin));
     if (path === "/oauth/register") {
       if (request.method !== "POST") return json({ error: "invalid_request", error_description: "Use POST." }, 405);
-      const body = await request.json().catch(() => null);
-      return json(await registerOauthClient(await control(), body), 201);
+      const text = await readSmall(request);
+      let body: unknown = null;
+      try {
+        body = JSON.parse(text);
+      } catch {
+        // Answered below as invalid metadata.
+      }
+      const db = await control();
+      try {
+        await hitLimit(db, `oauth:${request.headers.get("cf-connecting-ip") ?? "unknown"}`, 60, 60 * 60 * 1000);
+      } catch {
+        throw new OauthProtocolError("temporarily_unavailable", "Too many registrations. Try again later.", 429);
+      }
+      return json(await registerOauthClient(db, body), 201);
     }
     if (path === "/oauth/token") {
       if (request.method !== "POST") return json({ error: "invalid_request", error_description: "Use POST." }, 405);

@@ -30,53 +30,54 @@ export async function getDashboard(ctx: Ctx): Promise<Dashboard> {
   const qTo = addDays(addMonths(qFrom, 3), -1);
   const notClosing = "p.entry_id NOT IN (SELECT id FROM journal_entries WHERE type = 'closing')";
 
-  const pl = await ctx.db.first<{ revenue: number | null; expenses: number | null }>(
-    `SELECT SUM(CASE WHEN a.type = 'revenue' THEN p.credit - p.debit ELSE 0 END) AS revenue,
-            SUM(CASE WHEN a.type = 'expense' THEN p.debit - p.credit ELSE 0 END) AS expenses
-     FROM postings p JOIN accounts a ON a.id = p.account_id
-     WHERE p.date BETWEEN ? AND ? AND ${notClosing}`,
-    yearStart,
-    t,
-  );
-  const cash =
-    (await ctx.db.value<number>(
+  const from12 = `${addMonths(`${t.slice(0, 7)}-01`, -11)}`;
+  const [pl, cashValue, receivables, payables, unbilled, vat, monthlyRows] = await Promise.all([
+    ctx.db.first<{ revenue: number | null; expenses: number | null }>(
+      `SELECT SUM(CASE WHEN a.type = 'revenue' THEN p.credit - p.debit ELSE 0 END) AS revenue,
+              SUM(CASE WHEN a.type = 'expense' THEN p.debit - p.credit ELSE 0 END) AS expenses
+       FROM postings p JOIN accounts a ON a.id = p.account_id
+       WHERE p.date BETWEEN ? AND ? AND ${notClosing}`,
+      yearStart,
+      t,
+    ),
+    ctx.db.value<number>(
       `SELECT SUM(p.debit - p.credit) FROM postings p JOIN accounts a ON a.id = p.account_id
        WHERE (a.number BETWEEN '1000' AND '1099' OR a.id IN (SELECT account_id FROM bank_accounts)) AND p.date <= ?`,
       t,
-    )) ?? 0;
-  const receivables = await ctx.db.first<{ open: number | null; count: number | null; overdue: number | null; overdue_count: number | null }>(
-    `SELECT CAST(SUM(ROUND(CASE WHEN kind = 'credit_note' THEN -amount_open * COALESCE(exchange_rate, 1) ELSE amount_open * COALESCE(exchange_rate, 1) END)) AS INTEGER) AS open,
-            SUM(CASE WHEN kind = 'invoice' THEN 1 ELSE 0 END) AS count,
-            CAST(SUM(CASE WHEN kind = 'invoice' AND due_date < ? THEN ROUND(amount_open * COALESCE(exchange_rate, 1)) ELSE 0 END) AS INTEGER) AS overdue,
-            SUM(CASE WHEN kind = 'invoice' AND due_date < ? THEN 1 ELSE 0 END) AS overdue_count
-     FROM documents WHERE kind IN ('invoice', 'credit_note') AND status IN ('open','partial')`,
-    t,
-    t,
-  );
-  const payables = await ctx.db.first<{ open: number | null; count: number; due_soon: number | null }>(
-    `SELECT CAST(SUM(ROUND(amount_open * COALESCE(exchange_rate, 1))) AS INTEGER) AS open, COUNT(*) AS count,
-            CAST(SUM(CASE WHEN due_date <= ? THEN ROUND(amount_open * COALESCE(exchange_rate, 1)) ELSE 0 END) AS INTEGER) AS due_soon
-     FROM bills WHERE status IN ('booked','partial')`,
-    addDays(t, 14),
-  );
-  const unbilled = await ctx.db.first<{ minutes: number | null; value: number | null }>(
-    `SELECT SUM(t.duration_minutes) AS minutes,
-            SUM(t.duration_minutes * COALESCE(t.hourly_rate, a.hourly_rate, p.hourly_rate, 0) / 60.0) AS value
-     FROM timesheets t LEFT JOIN business_activities a ON a.id = t.activity_id LEFT JOIN projects p ON p.id = t.project_id
-     WHERE t.is_billable = 1 AND t.status != 'billed'`,
-  );
-  const vat = await vatReport(ctx, qFrom, qTo);
-
-  const from12 = `${addMonths(`${t.slice(0, 7)}-01`, -11)}`;
-  const monthlyRows = await ctx.db.all<{ month: string; revenue: number | null; expenses: number | null }>(
-    `SELECT substr(p.date, 1, 7) AS month,
-            SUM(CASE WHEN a.type = 'revenue' THEN p.credit - p.debit ELSE 0 END) AS revenue,
-            SUM(CASE WHEN a.type = 'expense' THEN p.debit - p.credit ELSE 0 END) AS expenses
-     FROM postings p JOIN accounts a ON a.id = p.account_id
-     WHERE p.date >= ? AND p.date <= ? AND ${notClosing} GROUP BY month`,
-    from12,
-    t,
-  );
+    ),
+    ctx.db.first<{ open: number | null; count: number | null; overdue: number | null; overdue_count: number | null }>(
+      `SELECT CAST(SUM(ROUND(CASE WHEN kind = 'credit_note' THEN -amount_open * COALESCE(exchange_rate, 1) ELSE amount_open * COALESCE(exchange_rate, 1) END)) AS INTEGER) AS open,
+              SUM(CASE WHEN kind = 'invoice' THEN 1 ELSE 0 END) AS count,
+              CAST(SUM(CASE WHEN kind = 'invoice' AND due_date < ? THEN ROUND(amount_open * COALESCE(exchange_rate, 1)) ELSE 0 END) AS INTEGER) AS overdue,
+              SUM(CASE WHEN kind = 'invoice' AND due_date < ? THEN 1 ELSE 0 END) AS overdue_count
+       FROM documents WHERE kind IN ('invoice', 'credit_note') AND status IN ('open','partial')`,
+      t,
+      t,
+    ),
+    ctx.db.first<{ open: number | null; count: number; due_soon: number | null }>(
+      `SELECT CAST(SUM(ROUND(amount_open * COALESCE(exchange_rate, 1))) AS INTEGER) AS open, COUNT(*) AS count,
+              CAST(SUM(CASE WHEN due_date <= ? THEN ROUND(amount_open * COALESCE(exchange_rate, 1)) ELSE 0 END) AS INTEGER) AS due_soon
+       FROM bills WHERE status IN ('booked','partial')`,
+      addDays(t, 14),
+    ),
+    ctx.db.first<{ minutes: number | null; value: number | null }>(
+      `SELECT SUM(t.duration_minutes) AS minutes,
+              SUM(t.duration_minutes * COALESCE(t.hourly_rate, a.hourly_rate, p.hourly_rate, 0) / 60.0) AS value
+       FROM timesheets t LEFT JOIN business_activities a ON a.id = t.activity_id LEFT JOIN projects p ON p.id = t.project_id
+       WHERE t.is_billable = 1 AND t.status != 'billed'`,
+    ),
+    vatReport(ctx, qFrom, qTo),
+    ctx.db.all<{ month: string; revenue: number | null; expenses: number | null }>(
+      `SELECT substr(p.date, 1, 7) AS month,
+              SUM(CASE WHEN a.type = 'revenue' THEN p.credit - p.debit ELSE 0 END) AS revenue,
+              SUM(CASE WHEN a.type = 'expense' THEN p.debit - p.credit ELSE 0 END) AS expenses
+       FROM postings p JOIN accounts a ON a.id = p.account_id
+       WHERE p.date >= ? AND p.date <= ? AND ${notClosing} GROUP BY month`,
+      from12,
+      t,
+    ),
+  ]);
+  const cash = cashValue ?? 0;
   const monthly: Dashboard["monthly"] = [];
   for (let i = 0; i < 12; i++) {
     const month = addMonths(from12, i).slice(0, 7);

@@ -44,6 +44,8 @@ class Stmt implements D1LikePreparedStatement {
   }
 
   runSync(): D1LikeResult {
+    // The hosted database refuses more; a test should notice before a customer does.
+    if (this.params.length > 100) throw new Error(`too many SQL variables (${this.params.length}): ${this.sql.slice(0, 120)}`);
     const stmt = this.owner.db.prepare(this.sql);
     if (stmt.columns().length > 0) {
       const rows = stmt.all(...this.args()) as Record<string, unknown>[];

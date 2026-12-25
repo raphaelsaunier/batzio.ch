@@ -39,7 +39,7 @@ export function CellValue({
     case "money":
       return <span className="num">{formatAmount(Number(value))}</span>;
     case "decimal":
-      return <span className="num">{formatDecimal(Number(value), 4)}</span>;
+      return <span className="num">{formatDecimal(Number(value), 4, field.name.endsWith("_price") ? 2 : 0)}</span>;
     case "percent":
       return <span className="num">{formatDecimal(Number(value), 2)}%</span>;
     case "int":

@@ -131,7 +131,7 @@ export interface AuditVerification {
 
 /** Recomputes the whole chain and reports the first row whose hash does not match. */
 export async function verifyAuditLog(ctx: Ctx): Promise<AuditVerification> {
-  await sealAuditLog(ctx, 5000);
+  while (await sealAuditLog(ctx, 1000));
   let previous = GENESIS;
   let checked = 0;
   let lastId = 0;

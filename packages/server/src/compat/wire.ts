@@ -200,8 +200,14 @@ export function searchWhere(body: unknown, columns: Columns): { sql: string[]; a
     } else if (op === "IN" || op === "NOT IN") {
       const values = (Array.isArray(raw.value) ? raw.value : String(raw.value ?? "").split(",")).map((v) => convert(String(v).trim()));
       if (!values.length) continue;
-      sql.push(`(${c.sql}) ${op} (${values.map(() => "?").join(", ")})`);
-      args.push(...values);
+      if (values.length > 50) {
+        // D1 allows a hundred bound values per statement.
+        sql.push(`(${c.sql}) ${op} (SELECT value FROM json_each(?))`);
+        args.push(JSON.stringify(values));
+      } else {
+        sql.push(`(${c.sql}) ${op} (${values.map(() => "?").join(", ")})`);
+        args.push(...values);
+      }
     } else if (op === "LIKE" || op === "NOT LIKE") {
       const v = String(raw.value ?? "");
       sql.push(`(${c.sql}) ${op} ?`);

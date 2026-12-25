@@ -32,14 +32,14 @@
             <SolidColorBrush x:Key="BzAccentBrush" Color="#FFDDEDFE" />
             <Color x:Key="BzAccentForegroundColor">#FF14335B</Color>
             <SolidColorBrush x:Key="BzAccentForegroundBrush" Color="#FF14335B" />
-            <Color x:Key="BzDestructiveColor">#FFDA4149</Color>
-            <SolidColorBrush x:Key="BzDestructiveBrush" Color="#FFDA4149" />
-            <Color x:Key="BzSuccessColor">#FF179765</Color>
-            <SolidColorBrush x:Key="BzSuccessBrush" Color="#FF179765" />
+            <Color x:Key="BzDestructiveColor">#FFBE222D</Color>
+            <SolidColorBrush x:Key="BzDestructiveBrush" Color="#FFBE222D" />
+            <Color x:Key="BzSuccessColor">#FF03734A</Color>
+            <SolidColorBrush x:Key="BzSuccessBrush" Color="#FF03734A" />
             <Color x:Key="BzWarningColor">#FFE49839</Color>
             <SolidColorBrush x:Key="BzWarningBrush" Color="#FFE49839" />
-            <Color x:Key="BzInfoColor">#FF2B88C0</Color>
-            <SolidColorBrush x:Key="BzInfoBrush" Color="#FF2B88C0" />
+            <Color x:Key="BzInfoColor">#FF00669E</Color>
+            <SolidColorBrush x:Key="BzInfoBrush" Color="#FF00669E" />
             <Color x:Key="BzSunColor">#FFFACA4B</Color>
             <SolidColorBrush x:Key="BzSunBrush" Color="#FFFACA4B" />
             <Color x:Key="BzMintColor">#FF95E4C6</Color>
@@ -86,8 +86,8 @@
             <SolidColorBrush x:Key="BzSidebarRingBrush" Color="#FF5590CC" />
             <Color x:Key="BzMetalFromColor">#FF235193</Color>
             <SolidColorBrush x:Key="BzMetalFromBrush" Color="#FF235193" />
-            <Color x:Key="BzMetalMidColor">#FF5BA8D4</Color>
-            <SolidColorBrush x:Key="BzMetalMidBrush" Color="#FF5BA8D4" />
+            <Color x:Key="BzMetalMidColor">#FF317AB3</Color>
+            <SolidColorBrush x:Key="BzMetalMidBrush" Color="#FF317AB3" />
             <Color x:Key="BzMetalToColor">#FF234077</Color>
             <SolidColorBrush x:Key="BzMetalToBrush" Color="#FF234077" />
             <Color x:Key="BzSky1Color">#B3D1ECFF</Color>
@@ -104,7 +104,7 @@
             <SolidColorBrush x:Key="BzDeskBrush" Color="#FFE1E9F1" />
             <LinearGradientBrush x:Key="BzMetalBrush" StartPoint="0,0" EndPoint="1,1">
                 <GradientStop Color="#FF235193" Offset="0" />
-                <GradientStop Color="#FF5BA8D4" Offset="0.5" />
+                <GradientStop Color="#FF317AB3" Offset="0.5" />
                 <GradientStop Color="#FF234077" Offset="1" />
             </LinearGradientBrush>
             <SolidColorBrush x:Key="ApplicationPageBackgroundThemeBrush" Color="#FFEDF3FA" />
@@ -126,12 +126,12 @@
             <SolidColorBrush x:Key="NavigationViewContentBackground" Color="#FFEDF3FA" />
             <LinearGradientBrush x:Key="AccentButtonBackground" StartPoint="0,0" EndPoint="1,1">
                 <GradientStop Color="#FF235193" Offset="0" />
-                <GradientStop Color="#FF5BA8D4" Offset="0.5" />
+                <GradientStop Color="#FF317AB3" Offset="0.5" />
                 <GradientStop Color="#FF234077" Offset="1" />
             </LinearGradientBrush>
             <LinearGradientBrush x:Key="AccentButtonBackgroundPointerOver" StartPoint="0,0" EndPoint="1,1">
                 <GradientStop Color="#FF235193" Offset="0" />
-                <GradientStop Color="#FF5BA8D4" Offset="0.5" />
+                <GradientStop Color="#FF317AB3" Offset="0.5" />
                 <GradientStop Color="#FF234077" Offset="1" />
             </LinearGradientBrush>
             <Color x:Key="SystemAccentColor">#FF2863AB</Color>
@@ -171,14 +171,14 @@
             <SolidColorBrush x:Key="BzAccentBrush" Color="#FFDDEDFE" />
             <Color x:Key="BzAccentForegroundColor">#FF14335B</Color>
             <SolidColorBrush x:Key="BzAccentForegroundBrush" Color="#FF14335B" />
-            <Color x:Key="BzDestructiveColor">#FFDA4149</Color>
-            <SolidColorBrush x:Key="BzDestructiveBrush" Color="#FFDA4149" />
-            <Color x:Key="BzSuccessColor">#FF179765</Color>
-            <SolidColorBrush x:Key="BzSuccessBrush" Color="#FF179765" />
+            <Color x:Key="BzDestructiveColor">#FFBE222D</Color>
+            <SolidColorBrush x:Key="BzDestructiveBrush" Color="#FFBE222D" />
+            <Color x:Key="BzSuccessColor">#FF03734A</Color>
+            <SolidColorBrush x:Key="BzSuccessBrush" Color="#FF03734A" />
             <Color x:Key="BzWarningColor">#FFE49839</Color>
             <SolidColorBrush x:Key="BzWarningBrush" Color="#FFE49839" />
-            <Color x:Key="BzInfoColor">#FF2B88C0</Color>
-            <SolidColorBrush x:Key="BzInfoBrush" Color="#FF2B88C0" />
+            <Color x:Key="BzInfoColor">#FF00669E</Color>
+            <SolidColorBrush x:Key="BzInfoBrush" Color="#FF00669E" />
             <Color x:Key="BzSunColor">#FFFACA4B</Color>
             <SolidColorBrush x:Key="BzSunBrush" Color="#FFFACA4B" />
             <Color x:Key="BzMintColor">#FF95E4C6</Color>
@@ -225,8 +225,8 @@
             <SolidColorBrush x:Key="BzSidebarRingBrush" Color="#FF5590CC" />
             <Color x:Key="BzMetalFromColor">#FF235193</Color>
             <SolidColorBrush x:Key="BzMetalFromBrush" Color="#FF235193" />
-            <Color x:Key="BzMetalMidColor">#FF5BA8D4</Color>
-            <SolidColorBrush x:Key="BzMetalMidBrush" Color="#FF5BA8D4" />
+            <Color x:Key="BzMetalMidColor">#FF317AB3</Color>
+            <SolidColorBrush x:Key="BzMetalMidBrush" Color="#FF317AB3" />
             <Color x:Key="BzMetalToColor">#FF234077</Color>
             <SolidColorBrush x:Key="BzMetalToBrush" Color="#FF234077" />
             <Color x:Key="BzSky1Color">#B3D1ECFF</Color>
@@ -243,7 +243,7 @@
             <SolidColorBrush x:Key="BzDeskBrush" Color="#FFE1E9F1" />
             <LinearGradientBrush x:Key="BzMetalBrush" StartPoint="0,0" EndPoint="1,1">
                 <GradientStop Color="#FF235193" Offset="0" />
-                <GradientStop Color="#FF5BA8D4" Offset="0.5" />
+                <GradientStop Color="#FF317AB3" Offset="0.5" />
                 <GradientStop Color="#FF234077" Offset="1" />
             </LinearGradientBrush>
             <SolidColorBrush x:Key="ApplicationPageBackgroundThemeBrush" Color="#FFEDF3FA" />
@@ -265,12 +265,12 @@
             <SolidColorBrush x:Key="NavigationViewContentBackground" Color="#FFEDF3FA" />
             <LinearGradientBrush x:Key="AccentButtonBackground" StartPoint="0,0" EndPoint="1,1">
                 <GradientStop Color="#FF235193" Offset="0" />
-                <GradientStop Color="#FF5BA8D4" Offset="0.5" />
+                <GradientStop Color="#FF317AB3" Offset="0.5" />
                 <GradientStop Color="#FF234077" Offset="1" />
             </LinearGradientBrush>
             <LinearGradientBrush x:Key="AccentButtonBackgroundPointerOver" StartPoint="0,0" EndPoint="1,1">
                 <GradientStop Color="#FF235193" Offset="0" />
-                <GradientStop Color="#FF5BA8D4" Offset="0.5" />
+                <GradientStop Color="#FF317AB3" Offset="0.5" />
                 <GradientStop Color="#FF234077" Offset="1" />
             </LinearGradientBrush>
             <Color x:Key="SystemAccentColor">#FF2863AB</Color>
@@ -364,8 +364,8 @@
             <SolidColorBrush x:Key="BzSidebarRingBrush" Color="#FF4C8BC5" />
             <Color x:Key="BzMetalFromColor">#FF235193</Color>
             <SolidColorBrush x:Key="BzMetalFromBrush" Color="#FF235193" />
-            <Color x:Key="BzMetalMidColor">#FF5BA8D4</Color>
-            <SolidColorBrush x:Key="BzMetalMidBrush" Color="#FF5BA8D4" />
+            <Color x:Key="BzMetalMidColor">#FF317AB3</Color>
+            <SolidColorBrush x:Key="BzMetalMidBrush" Color="#FF317AB3" />
             <Color x:Key="BzMetalToColor">#FF234077</Color>
             <SolidColorBrush x:Key="BzMetalToBrush" Color="#FF234077" />
             <Color x:Key="BzSky1Color">#59133555</Color>
@@ -382,7 +382,7 @@
             <SolidColorBrush x:Key="BzDeskBrush" Color="#FF0B121D" />
             <LinearGradientBrush x:Key="BzMetalBrush" StartPoint="0,0" EndPoint="1,1">
                 <GradientStop Color="#FF235193" Offset="0" />
-                <GradientStop Color="#FF5BA8D4" Offset="0.5" />
+                <GradientStop Color="#FF317AB3" Offset="0.5" />
                 <GradientStop Color="#FF234077" Offset="1" />
             </LinearGradientBrush>
             <SolidColorBrush x:Key="ApplicationPageBackgroundThemeBrush" Color="#FF101724" />
@@ -404,12 +404,12 @@
             <SolidColorBrush x:Key="NavigationViewContentBackground" Color="#FF101724" />
             <LinearGradientBrush x:Key="AccentButtonBackground" StartPoint="0,0" EndPoint="1,1">
                 <GradientStop Color="#FF235193" Offset="0" />
-                <GradientStop Color="#FF5BA8D4" Offset="0.5" />
+                <GradientStop Color="#FF317AB3" Offset="0.5" />
                 <GradientStop Color="#FF234077" Offset="1" />
             </LinearGradientBrush>
             <LinearGradientBrush x:Key="AccentButtonBackgroundPointerOver" StartPoint="0,0" EndPoint="1,1">
                 <GradientStop Color="#FF235193" Offset="0" />
-                <GradientStop Color="#FF5BA8D4" Offset="0.5" />
+                <GradientStop Color="#FF317AB3" Offset="0.5" />
                 <GradientStop Color="#FF234077" Offset="1" />
             </LinearGradientBrush>
             <Color x:Key="SystemAccentColor">#FF5EACEB</Color>

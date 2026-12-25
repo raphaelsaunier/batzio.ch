@@ -147,4 +147,50 @@ CREATE TABLE oauth_tokens (
 CREATE INDEX oauth_tokens_grant ON oauth_tokens(grant_id);
 `,
   },
+  {
+    id: 4,
+    name: "account_safety_and_operations",
+    sql: `
+-- What a code was exchanged for, so that a second use can end it.
+ALTER TABLE oauth_codes ADD COLUMN grant_id TEXT;
+
+CREATE TABLE password_resets (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT ${NOW}
+);
+
+-- What each company uses, per day: requests, assistant tokens, sent mail.
+CREATE TABLE tenant_usage (
+  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  day TEXT NOT NULL,
+  metric TEXT NOT NULL,
+  value INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (tenant_id, day, metric)
+) WITHOUT ROWID;
+CREATE INDEX tenant_usage_day ON tenant_usage(day);
+
+-- The last counts read from a company's own database (sizes and totals, never contents).
+CREATE TABLE tenant_stats (
+  tenant_id TEXT PRIMARY KEY REFERENCES tenants(id) ON DELETE CASCADE,
+  stats TEXT NOT NULL,
+  taken_at TEXT NOT NULL
+);
+
+-- What the operators of this installation did.
+CREATE TABLE operator_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL DEFAULT ${NOW},
+  user_id TEXT NOT NULL,
+  user_email TEXT NOT NULL,
+  action TEXT NOT NULL,
+  tenant_id TEXT,
+  tenant_name TEXT,
+  detail TEXT,
+  ip TEXT
+);
+CREATE INDEX operator_log_tenant ON operator_log(tenant_id, id);
+`,
+  },
 ];

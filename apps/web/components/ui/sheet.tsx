@@ -1,5 +1,8 @@
+"use client"
+
 import * as React from "react"
 import { cn } from "cn"
+import { useT } from "@batzio/i18n/react"
 import {
   Dialog as Sheet,
   DialogBackdrop,
@@ -44,6 +47,7 @@ function SheetContent({
   side?: "top" | "right" | "bottom" | "left"
   showCloseButton?: boolean
 }) {
+  const t = useT()
   return (
     <>
       <SheetOverlay />
@@ -67,7 +71,7 @@ function SheetContent({
             }
           >
             <XIcon />
-            <span className="sr-only">Close</span>
+            <span className="sr-only">{t("Close")}</span>
           </SheetClose>
         )}
       </DialogContent>

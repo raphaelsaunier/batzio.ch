@@ -54,8 +54,8 @@ export function ChildrenEditor({
 
   return (
     <div className="overflow-x-auto rounded-xl border bg-card">
-      <table className="w-full text-sm">
-        <thead className="bg-muted/50 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+      <table className="w-full text-sm max-sm:block">
+        <thead className="max-sm:hidden bg-muted/50 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
           <tr>
             <th className="w-8 px-2 py-2" />
             {columns.map((f) => (
@@ -66,18 +66,18 @@ export function ChildrenEditor({
             <th className="w-10" />
           </tr>
         </thead>
-        <tbody>
+        <tbody className="max-sm:block">
           {rows.map((row, i) => (
-            <tr key={row._key} className="border-t align-top">
-              <td className="px-1 py-1.5 text-center text-xs text-muted-foreground">
-                <div className="flex flex-col items-center">
+            <tr key={row._key} className="border-t align-top max-sm:grid max-sm:grid-cols-2 max-sm:gap-x-2 max-sm:gap-y-1 max-sm:p-2 max-sm:first:border-t-0">
+              <td className="px-1 py-1.5 text-center text-xs text-muted-foreground max-sm:order-1 max-sm:self-center">
+                <div className="flex flex-col items-center max-sm:flex-row max-sm:gap-3">
                   <span className="num">{i + 1}</span>
                   {!disabled && (
                     <span className="flex">
-                      <button type="button" className="opacity-40 hover:opacity-100" onClick={() => onChange(moveRow(rows, i, -1))} aria-label="Move up">
+                      <button type="button" className="p-1 opacity-60 hover:opacity-100 disabled:opacity-20" onClick={() => onChange(moveRow(rows, i, -1))} aria-label={t("Move up")} disabled={i === 0}>
                         <ArrowUp className="size-3" />
                       </button>
-                      <button type="button" className="opacity-40 hover:opacity-100" onClick={() => onChange(moveRow(rows, i, 1))} aria-label="Move down">
+                      <button type="button" className="p-1 opacity-60 hover:opacity-100 disabled:opacity-20" onClick={() => onChange(moveRow(rows, i, 1))} aria-label={t("Move down")} disabled={i === rows.length - 1}>
                         <ArrowDown className="size-3" />
                       </button>
                     </span>
@@ -85,7 +85,10 @@ export function ChildrenEditor({
                 </div>
               </td>
               {columns.map((f) => (
-                <td key={f.name} className="px-1 py-1.5">
+                <td key={f.name} className={cn("px-1 py-1.5 max-sm:order-3 max-sm:min-w-0", (f.type === "ref" || f.type === "text" || f.type === "string") && "max-sm:col-span-2")}>
+                  <span className="text-muted-foreground mb-0.5 block text-xs sm:hidden" aria-hidden>
+                    {f.label}
+                  </span>
                   {f.readOnly ? (
                     <div className="px-2 py-1 text-right text-xs text-muted-foreground num">
                       {row[f.name] !== null && row[f.name] !== undefined ? formatAmount(toCents(row[f.name] as number)) : "—"}
@@ -93,6 +96,7 @@ export function ChildrenEditor({
                   ) : (
                     <FieldInput
                       field={f}
+                      name={t("{field}, line {n}", { field: f.label, n: i + 1 })}
                       value={row[f.name]}
                       onChange={(v) => update(i, f.name, v)}
                       tenant={tenant}
@@ -105,7 +109,7 @@ export function ChildrenEditor({
                   )}
                 </td>
               ))}
-              <td className="px-1 py-1.5">
+              <td className="px-1 py-1.5 max-sm:order-2 max-sm:text-right">
                 {!disabled && (
                   <Button type="button" variant="ghost" size="icon-sm" onClick={() => onChange(rows.filter((_, j) => j !== i))} aria-label={t("Remove line")}>
                     <Trash2 className="size-3.5 text-muted-foreground" />
@@ -115,9 +119,9 @@ export function ChildrenEditor({
             </tr>
           ))}
           {rows.length === 0 && (
-            <tr>
-              <td colSpan={columns.length + 2} className="px-4 py-6 text-center text-sm text-muted-foreground">
-                No {child.label.toLowerCase()} yet.
+            <tr className="max-sm:block">
+              <td colSpan={columns.length + 2} className="px-4 py-6 text-center text-sm text-muted-foreground max-sm:block">
+                {t("No lines yet.")}
               </td>
             </tr>
           )}

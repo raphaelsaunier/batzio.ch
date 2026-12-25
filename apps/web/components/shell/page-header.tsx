@@ -26,7 +26,7 @@ export function PageHeader({
     <div className={cn("border-b bg-card/40", className)}>
       <div className="mx-auto max-w-[1400px] px-4 py-5 sm:px-6">
         {crumbs && crumbs.length > 0 && (
-          <nav className="mb-2 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+          <nav className="mb-2 flex print:hidden flex-wrap items-center gap-1 text-xs text-muted-foreground">
             {crumbs.map((c, i) => (
               <span key={i} className="inline-flex items-center gap-1">
                 {i > 0 && <ChevronRight className="size-3 opacity-60" />}
@@ -46,7 +46,7 @@ export function PageHeader({
             <h1 className="truncate text-2xl font-semibold tracking-tight">{title}</h1>
             {description && <div className="text-sm text-muted-foreground">{description}</div>}
           </div>
-          {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+          {actions && <div className="flex flex-wrap items-center gap-2 print:hidden">{actions}</div>}
         </div>
         {children}
       </div>

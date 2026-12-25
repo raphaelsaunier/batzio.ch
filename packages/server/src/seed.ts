@@ -2,6 +2,8 @@ import { addDays, today } from "@batzio/core/format";
 import { getResource } from "./resources/registry";
 import { ACCOUNT_GROUPS, ACCOUNTS, groupFor, localName, parentGroupFor, type Lang } from "@batzio/core/swiss/chart-of-accounts";
 import { DEFAULT_TAXES } from "@batzio/core/swiss/vat";
+import { createT, N_ } from "@batzio/i18n";
+import { MESSAGES } from "@batzio/i18n/messages";
 import { postEntry } from "./accounting";
 import { importStatements } from "./banking";
 import { createRecord, getRecord } from "./crud";
@@ -11,7 +13,7 @@ import { DEFAULT_SEQUENCES } from "./numbering";
 import { finalizePayslip, runPayroll } from "./payroll";
 import { bookBill, bookExpense, payBill } from "./purchases";
 import { issueDocument, recordPayment, markSent } from "./sales";
-import { saveSettings } from "./settings";
+import { getSettings, saveSettings } from "./settings";
 
 const COUNTRIES: [string, string][] = [
   ["CH", "Switzerland"], ["LI", "Liechtenstein"], ["DE", "Germany"], ["AT", "Austria"], ["FR", "France"],
@@ -44,12 +46,23 @@ const LOCALISED: Record<Lang, { salutations: [string, string][]; units: string[]
   },
 };
 
+/** Countries and currencies as the language calls them; the English name where the runtime has no list. */
+function localised(lang: Lang, type: "region" | "currency", code: string, fallback: string): string {
+  try {
+    const name = new Intl.DisplayNames([lang === "en" ? "en-GB" : `${lang}-CH`], { type, fallback: "none" }).of(code);
+    return name ? name[0].toUpperCase() + name.slice(1) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 const stamp = (ctx: Ctx) => [ctx.actor.name, ctx.actor.name];
 
 /** Base data every new company gets: chart of accounts, VAT codes, master data, numbering. */
 export async function seedTenant(ctx: Ctx, input: { name: string; language: Lang }): Promise<void> {
   const lang = input.language;
   const loc = LOCALISED[lang] ?? LOCALISED.de;
+  const t = createT(MESSAGES[lang]);
   const year = new Date().getUTCFullYear();
   const s: Statement[] = [];
   const by = stamp(ctx);
@@ -66,31 +79,31 @@ export async function seedTenant(ctx: Ctx, input: { name: string; language: Lang
       });
     }
   }
-  for (const [code, name] of COUNTRIES) s.push({ sql: "INSERT INTO countries (code, name, created_by, updated_by) VALUES (?, ?, ?, ?)", params: [code, name, ...by] });
+  for (const [code, name] of COUNTRIES) s.push({ sql: "INSERT INTO countries (code, name, created_by, updated_by) VALUES (?, ?, ?, ?)", params: [code, localised(lang, "region", code, name), ...by] });
   for (const [code, name] of [["de", "Deutsch"], ["fr", "Français"], ["it", "Italiano"], ["en", "English"], ["rm", "Rumantsch"]]) {
     s.push({ sql: "INSERT INTO languages (code, name, created_by, updated_by) VALUES (?, ?, ?, ?)", params: [code, name, ...by] });
   }
   for (const [name, letter] of loc.salutations) s.push({ sql: "INSERT INTO salutations (name, letter_salutation, created_by, updated_by) VALUES (?, ?, ?, ?)", params: [name, letter, ...by] });
   for (const name of loc.titles) s.push({ sql: "INSERT INTO titles (name, created_by, updated_by) VALUES (?, ?, ?)", params: [name, ...by] });
   for (const name of loc.units) s.push({ sql: "INSERT INTO units (name, created_by, updated_by) VALUES (?, ?, ?)", params: [name, ...by] });
-  for (const [name, color] of [["Key accounts", "#2f5f8f"], ["Newsletter", "#5b8bb8"], ["Partners", "#7a8796"]]) {
-    s.push({ sql: "INSERT INTO contact_groups (name, color, created_by, updated_by) VALUES (?, ?, ?, ?)", params: [name, color, ...by] });
+  for (const [name, color] of [[N_("Key accounts"), "#2f5f8f"], [N_("Newsletter"), "#5b8bb8"], [N_("Partners"), "#7a8796"]]) {
+    s.push({ sql: "INSERT INTO contact_groups (name, color, created_by, updated_by) VALUES (?, ?, ?, ?)", params: [t(name), color, ...by] });
   }
-  for (const name of ["IT & software", "Consulting", "Retail", "Manufacturing", "Construction", "Healthcare", "Hospitality", "Finance & insurance", "Public sector", "Non-profit"]) {
-    s.push({ sql: "INSERT INTO contact_sectors (name, created_by, updated_by) VALUES (?, ?, ?)", params: [name, ...by] });
+  for (const name of [N_("IT & software"), N_("Consulting"), N_("Retail"), N_("Manufacturing"), N_("Construction"), N_("Healthcare"), N_("Hospitality"), N_("Finance & insurance"), N_("Public sector"), N_("Non-profit")]) {
+    s.push({ sql: "INSERT INTO contact_sectors (name, created_by, updated_by) VALUES (?, ?, ?)", params: [t(name), ...by] });
   }
-  for (const name of ["Bank transfer", "QR-bill", "Cash", "Credit card", "TWINT", "Direct debit"]) {
-    s.push({ sql: "INSERT INTO payment_types (name, created_by, updated_by) VALUES (?, ?, ?)", params: [name, ...by] });
+  for (const name of [N_("Bank transfer"), N_("QR-bill"), N_("Cash"), N_("Credit card"), N_("TWINT"), N_("Direct debit")]) {
+    s.push({ sql: "INSERT INTO payment_types (name, created_by, updated_by) VALUES (?, ?, ?)", params: [t(name), ...by] });
   }
   for (const [name, days, dd, dp] of [
-    ["30 days net", 30, null, null],
-    ["10 days net", 10, null, null],
-    ["30 days, 2% discount within 10 days", 30, 10, 2],
-    ["Prepayment", 0, null, null],
+    [N_("30 days net"), 30, null, null],
+    [N_("10 days net"), 10, null, null],
+    [N_("30 days, 2% discount within 10 days"), 30, 10, 2],
+    [N_("Prepayment"), 0, null, null],
   ] as [string, number, number | null, number | null][]) {
     s.push({
       sql: "INSERT INTO payment_terms (name, days, discount_days, discount_percent, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?)",
-      params: [name, days, dd, dp, ...by],
+      params: [t(name), days, dd, dp, ...by],
     });
   }
   for (const [code, name, symbol, base, rate, rounding] of [
@@ -101,7 +114,7 @@ export async function seedTenant(ctx: Ctx, input: { name: string; language: Lang
   ] as [string, string, string, number, number, number][]) {
     s.push({
       sql: "INSERT INTO currencies (code, name, symbol, is_base, rate, rounding, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-      params: [code, name, symbol, base, rate, rounding, ...by],
+      params: [code, localised(lang, "currency", code, name), symbol, base, rate, rounding, ...by],
     });
   }
 
@@ -121,12 +134,12 @@ export async function seedTenant(ctx: Ctx, input: { name: string; language: Lang
       params: [a.number, localName(a.names, lang), a.type, groupFor(a.number), a.system ? 1 : 0, ...by],
     });
   }
-  for (const t of DEFAULT_TAXES) {
-    const ext = t as typeof t & { isReverseCharge?: boolean; contraAccountNumber?: string | null; contraVatFormDigit?: string | null };
+  for (const tax of DEFAULT_TAXES) {
+    const ext = tax as typeof tax & { isReverseCharge?: boolean; contraAccountNumber?: string | null; contraVatFormDigit?: string | null };
     s.push({
       sql: `INSERT INTO taxes (code, name, rate, type, category, account_id, vat_form_digit, is_reverse_charge, contra_account_id, contra_vat_form_digit, valid_from, created_by, updated_by)
             VALUES (?, ?, ?, ?, ?, (SELECT id FROM accounts WHERE number = ?), ?, ?, (SELECT id FROM accounts WHERE number = ?), ?, '2024-01-01', ?, ?)`,
-      params: [t.code, t.name, t.rate, t.type, t.category, t.accountNumber, t.vatFormDigit, ext.isReverseCharge ? 1 : 0, ext.contraAccountNumber ?? null, ext.contraVatFormDigit ?? null, ...by],
+      params: [tax.code, t(tax.name), tax.rate, tax.type, tax.category, tax.accountNumber, tax.vatFormDigit, ext.isReverseCharge ? 1 : 0, ext.contraAccountNumber ?? null, ext.contraVatFormDigit ?? null, ...by],
     });
   }
   s.push({
@@ -144,21 +157,21 @@ export async function seedTenant(ctx: Ctx, input: { name: string; language: Lang
   }
   s.push({
     sql: "INSERT INTO bank_accounts (name, account_id, currency_code, is_default, created_by, updated_by) VALUES (?, (SELECT id FROM accounts WHERE number = '1020'), 'CHF', 1, ?, ?)",
-    params: ["Business account", ...by],
+    params: [t("Business account"), ...by],
   });
   for (const [name, rate, billable] of [
-    ["Consulting", 180, 1],
-    ["Development", 160, 1],
-    ["Project management", 170, 1],
-    ["Support", 140, 1],
-    ["Internal", null, 0],
+    [N_("Consulting"), 180, 1],
+    [N_("Development"), 160, 1],
+    [N_("Project management"), 170, 1],
+    [N_("Support"), 140, 1],
+    [N_("Internal"), null, 0],
   ] as [string, number | null, number][]) {
     s.push({
       sql: "INSERT INTO business_activities (name, hourly_rate, is_billable, created_by, updated_by) VALUES (?, ?, ?, ?, ?)",
-      params: [name, rate, billable, ...by],
+      params: [t(name), rate, billable, ...by],
     });
   }
-  s.push({ sql: "INSERT INTO stock_locations (name, created_by, updated_by) VALUES (?, ?, ?)", params: ["Main warehouse", ...by] });
+  s.push({ sql: "INSERT INTO stock_locations (name, created_by, updated_by) VALUES (?, ?, ?)", params: [t("Main warehouse"), ...by] });
 
   // D1 limits the number of statements per batch; chunk to be safe.
   for (let i = 0; i < s.length; i += 50) await ctx.db.batch(s.slice(i, i + 50));
@@ -329,7 +342,8 @@ export async function seedDemo(ctx: Ctx): Promise<void> {
   // Projects and time.
   const project = await createRecord(ctx, r("projects"), { name: "Website relaunch Bergsicht", contact_id: bergsicht.id, contact_person_id: anna.id, start_date: d(-30), budget_type: "hours", budget_hours: 120, hourly_rate: 160 }, { trusted: true });
   const activities = await ctx.db.all<{ id: number; name: string }>("SELECT id, name FROM business_activities");
-  const act = (n: string) => activities.find((a) => a.name === n)?.id ?? null;
+  const inCompanyLanguage = createT(MESSAGES[(await getSettings(ctx, "company")).language as Lang]);
+  const act = (n: string) => activities.find((a) => a.name === inCompanyLanguage(n))?.id ?? null;
   for (const [offset, minutes, activity, text] of [
     [-28, 240, "Consulting", "Kick-off workshop"],
     [-25, 360, "Development", "Information architecture"],

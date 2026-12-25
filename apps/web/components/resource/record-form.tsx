@@ -16,6 +16,8 @@ import { cn } from "@/lib/utils";
 import { ChildrenEditor, newKey, SummaryLine, type ChildRow } from "./children-editor";
 import { FieldInput, type FormLabels, type FormValues } from "./field-input";
 import { PositionsEditor, type TaxOption } from "./positions-editor";
+import { leave, LeaveGuard } from "@/components/leave-guard";
+import { toCents } from "@batzio/core/money";
 import { useT } from "@batzio/i18n/react";
 import { TermHint } from "@/components/i18n/term";
 
@@ -109,8 +111,12 @@ export function RecordForm({ tenant, resource, recordId, initial, labels: initia
   };
   const setLabelsFor = (key: string, l: Record<string, string>) => setLabels((prev) => ({ ...prev, [key]: { ...(prev[key] ?? {}), ...l } }));
 
+  // Set at once, unlike `pending`: a second Enter in the same instant must not save twice.
+  const saving = useRef(false);
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving.current) return;
+    saving.current = true;
     const payload: Record<string, unknown> = {};
     for (const f of fields) {
       if (!isCreate && f.createOnly) continue;
@@ -119,7 +125,9 @@ export function RecordForm({ tenant, resource, recordId, initial, labels: initia
     }
     for (const c of resource.children) payload[c.name] = cleanRows(c, children[c.name] ?? []);
     start(async () => {
-      const r = await saveRecordAction(tenant, resource.name, recordId ?? null, payload);
+      const r = await saveRecordAction(tenant, resource.name, recordId ?? null, payload).catch(() => ({ ok: false as const, error: t("No connection. Nothing was saved."), fields: undefined }));
+      // After creating, the form stays locked until the new page is here.
+      if (!r.ok || !isCreate) saving.current = false;
       if (!r.ok) {
         focusError.current = true;
         setErrors(r.fields ?? {});
@@ -138,8 +146,8 @@ export function RecordForm({ tenant, resource, recordId, initial, labels: initia
 
   const renderChild = (child: ChildDef) => {
     const rows = children[child.name] ?? [];
-    const onChange = (next: ChildRow[]) => {
-      setChildren((c) => ({ ...c, [child.name]: next }));
+    const onChange = (next: ChildRow[] | ((prev: ChildRow[]) => ChildRow[])) => {
+      setChildren((c) => ({ ...c, [child.name]: typeof next === "function" ? next(c[child.name] ?? []) : next }));
       setDirty(true);
     };
     if (resource.view === "document" && child.name === "positions") {
@@ -165,7 +173,7 @@ export function RecordForm({ tenant, resource, recordId, initial, labels: initia
         <div className="min-w-56 space-y-1">
           <SummaryLine
             label={resource.name === "bills" ? (values.vat_mode === "excl" ? t("Total excl. VAT") : t("Total incl. VAT")) : t("Total")}
-            value={rows.reduce((s, r) => s + Math.round(Number(String(r.amount ?? 0).replace(",", ".")) * 100 || 0), 0)}
+            value={rows.reduce((s, r) => s + toCents(r.amount as string), 0)}
             strong
           />
         </div>
@@ -188,6 +196,7 @@ export function RecordForm({ tenant, resource, recordId, initial, labels: initia
 
   return (
     <form ref={form} onSubmit={submit} className="space-y-5">
+      <LeaveGuard when={dirty} />
       {lockReason && (
         <Alert>
           <Lock />
@@ -196,7 +205,7 @@ export function RecordForm({ tenant, resource, recordId, initial, labels: initia
       )}
       {sections.map((section, si) => (
         <div key={si} className="space-y-5">
-          <Card className="gap-4 py-5 shadow-xs">
+          <Card className="gap-4 py-5">
             {section.title && (
               <CardHeader className="px-5">
                 <CardTitle className="text-sm font-semibold tracking-wide text-muted-foreground uppercase">{section.title}</CardTitle>
@@ -241,7 +250,7 @@ export function RecordForm({ tenant, resource, recordId, initial, labels: initia
             variant="ghost"
             disabled={pending}
             onClick={() => {
-              if (isCreate) return router.back();
+              if (isCreate) return leave(() => router.back());
               setValues(initialValues());
               setChildren(initialChildren());
               setErrors({});

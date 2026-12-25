@@ -2,10 +2,11 @@
 
 import { FileDown, MoreHorizontal, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { toast } from "@ui-sdk/react/toast";
 import { deleteRecordAction, runRecordAction } from "@/app/(app)/[tenant]/actions";
 import { Icon } from "@/components/icon";
+import { leave } from "@/components/leave-guard";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -45,7 +46,7 @@ export function ActionBar({
   recordId,
   actions,
   canDelete,
-  deleteLabel,
+  archives,
   pdfHref,
   context = {},
   primaryCount = 2,
@@ -55,7 +56,8 @@ export function ActionBar({
   recordId: number;
   actions: ClientAction[];
   canDelete: boolean;
-  deleteLabel?: string;
+  /** Removing it only archives it; it can be restored. */
+  archives?: boolean;
   pdfHref?: string;
   context?: Record<string, unknown>;
   primaryCount?: number;
@@ -68,8 +70,25 @@ export function ActionBar({
   const [input, setInput] = useState<Record<string, unknown>>({});
   const [labels, setLabels] = useState<FormLabels>({});
 
-  const execute = (action: ClientAction, payload: Record<string, unknown> = {}) =>
+  // Booking twice is worse than waiting: one action at a time, from the first click on.
+  const running = useRef(false);
+  const once = (work: () => Promise<void>) => {
+    if (running.current) return;
+    running.current = true;
     start(async () => {
+      try {
+        await work();
+      } catch {
+        toast.error(t("No connection. Please check whether it went through before you try again."));
+        router.refresh();
+      } finally {
+        running.current = false;
+      }
+    });
+  };
+
+  const execute = (action: ClientAction, payload: Record<string, unknown> = {}) =>
+    once(async () => {
       const r = await runRecordAction(tenant, resource, recordId, action.name, payload);
       if (!r.ok) {
         toast.error(r.error ?? t("Action failed."));
@@ -82,7 +101,9 @@ export function ActionBar({
       else router.refresh();
     });
 
-  const trigger = (action: ClientAction) => {
+  // An action works on the saved record: unsaved edits in the form would be lost.
+  const trigger = (action: ClientAction) => leave(() => begin(action));
+  const begin = (action: ClientAction) => {
     if (action.input?.length) {
       setInput(defaultsFor(action, context));
       setLabels({});
@@ -92,7 +113,7 @@ export function ActionBar({
   };
 
   const doDelete = () =>
-    start(async () => {
+    once(async () => {
       const r = await deleteRecordAction(tenant, resource, recordId);
       if (!r.ok) {
         toast.error(r.error ?? t("Could not delete."));
@@ -145,7 +166,7 @@ export function ActionBar({
               <>
                 {secondary.length > 0 && <DropdownMenuSeparator />}
                 <DropdownMenuItem variant="destructive" onSelect={() => setConfirm("delete")}>
-                  <Trash2 /> {deleteLabel ?? t("Delete")}
+                  <Trash2 /> {archives ? t("Archive") : t("Delete")}
                 </DropdownMenuItem>
               </>
             )}
@@ -198,22 +219,27 @@ export function ActionBar({
       <AlertDialog open={!!confirm} onOpenChange={(o) => !o && setConfirm(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{confirm === "delete" ? `${deleteLabel ?? t("Delete")}?` : confirm?.label}</AlertDialogTitle>
+            <AlertDialogTitle>{confirm === "delete" ? (archives ? t("Archive this?") : t("Delete this?")) : confirm?.label}</AlertDialogTitle>
             <AlertDialogDescription>
-              {confirm === "delete" ? t("This cannot be undone. The change is recorded in the audit log.") : confirm?.confirm}
+              {confirm !== "delete"
+                ? confirm?.confirm
+                : archives
+                  ? t("It disappears from lists and pickers but stays in the books. You can restore it at any time.")
+                  : t("This cannot be undone. The change is recorded in the audit log.")}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t("Cancel")}</AlertDialogCancel>
             <AlertDialogAction
-              className="bg-destructive text-white hover:bg-destructive/90"
+              variant={(confirm === "delete" && !archives) || (confirm !== "delete" && confirm?.variant === "destructive") ? "destructive" : "default"}
+              disabled={pending}
               onClick={(e) => {
                 e.preventDefault();
                 if (confirm === "delete") doDelete();
                 else if (confirm) execute(confirm);
               }}
             >
-              {pending && <Spinner />} {t("Confirm")}
+              {pending && <Spinner />} {confirm === "delete" ? (archives ? t("Archive") : t("Delete")) : confirm?.label}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

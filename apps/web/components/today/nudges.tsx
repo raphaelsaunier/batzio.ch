@@ -44,7 +44,7 @@ export interface ClientNudge {
 
 const TONE: Record<ClientNudge["tone"], string> = {
   info: "bg-primary/10 text-primary",
-  warning: "bg-warning/15 text-[color-mix(in_oklch,var(--warning),black_35%)] dark:text-warning",
+  warning: "bg-warning/15 text-[color-mix(in_oklch,var(--warning),black_45%)] dark:text-warning",
   danger: "bg-destructive/10 text-destructive",
   success: "bg-success/12 text-success",
 };
@@ -59,6 +59,7 @@ function NudgeCard({ nudge }: { nudge: ClientNudge }) {
   if (gone) return null;
 
   const run = (a: ClientNudgeAction) => {
+    if (pending) return;
     setActive(a.label);
     start(async () => {
       if (a.kind === "ask" && a.prompt) {
@@ -66,17 +67,18 @@ function NudgeCard({ nudge }: { nudge: ClientNudge }) {
       } else if (a.kind === "process_inbox") {
         await ask("", { fileIds: a.fileId ? [a.fileId] : [], inboxIds: a.inboxId ? [a.inboxId] : [] });
       } else if (a.kind === "dismiss_inbox" && a.inboxId) {
-        await dismissInboxAction(tenant, a.inboxId);
-        setGone(true);
+        const ok = await dismissInboxAction(tenant, a.inboxId).then(() => true, () => false);
+        if (ok) setGone(true);
+        else toast.error(t("That didn’t work. Please try again."));
       } else if (a.kind === "record_action" && a.resource && a.id && a.action) {
-        const res = await runRecordAction(tenant, a.resource, a.id, a.action);
+        const res = await runRecordAction(tenant, a.resource, a.id, a.action).catch(() => ({ ok: false as const, error: t("No connection. Please check whether it went through before you try again.") }));
         if (res.ok) {
           toast.success(res.message ?? t("Done."));
           confetti({ count: 40 });
           setGone(true);
         } else toast.error(res.error);
       } else if (a.kind === "remind_overdue") {
-        const res = await remindOverdueAction(tenant);
+        const res = await remindOverdueAction(tenant).catch(() => ({ ok: false as const, error: t("No connection. Please check whether it went through before you try again.") }));
         if (res.ok) {
           toast.success(res.message ?? t("Done."));
           setGone(true);

@@ -1,13 +1,14 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Calculator, Check, FileDown, Minus, Package, Pencil, Percent, Plus, QrCode, Save, SeparatorHorizontal, Trash2, Type, Undo2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Calculator, Check, ChevronDown, FileDown, Minus, Package, Pencil, Percent, Plus, QrCode, Save, SeparatorHorizontal, Trash2, Type, Undo2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "@ui-sdk/react/toast";
 import { contactSnapshotAction, itemDefaultsAction, saveRecordAction, type ContactSnapshot } from "@/app/(app)/[tenant]/actions";
 import { moveRow, newKey, type ChildRow } from "@/components/resource/children-editor";
 import { FieldInput, type FormLabels, type FormValues } from "@/components/resource/field-input";
-import type { TaxOption } from "@/components/resource/positions-editor";
+import { LeaveGuard } from "@/components/leave-guard";
+import { PositionsEditor, type TaxOption } from "@/components/resource/positions-editor";
 import { RefSelect } from "@/components/resource/ref-select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Spinner } from "@/components/ui/spinner";
@@ -15,7 +16,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { calculateDocument, type VatMode } from "@batzio/core/calc/documents";
 import { formatAmount, formatDate, formatDecimal } from "@batzio/core/format";
 import { useT } from "@batzio/i18n/react";
-import { fromCents } from "@batzio/core/money";
+import { fromCents, parseDecimal } from "@batzio/core/money";
 import type { ClientResource } from "@batzio/server/resources/client";
 import type { FieldDef } from "@batzio/server/resources/types";
 import { t as docLabel, type LabelKey } from "@batzio/server/pdf/i18n";
@@ -90,10 +91,7 @@ const CONTENT = PAGE.width - PAGE.left - PAGE.right; // 172 mm
 const FLOW_TOP = 95;
 const QR_HEIGHT = 105;
 
-const num = (v: unknown) => {
-  const n = Number(String(v ?? "").replace(/['’\s]/g, "").replace(",", "."));
-  return Number.isFinite(n) ? n : 0;
-};
+const num = (v: unknown) => parseDecimal(v) ?? 0;
 const toStr = (v: unknown) => (v === null || v === undefined ? "" : String(v));
 
 const TITLE_KEY: Record<string, LabelKey> = { quote: "quote", order: "order", delivery: "delivery", invoice: "invoice", credit_note: "credit_note", purchase_order: "purchase_order" };
@@ -276,7 +274,11 @@ export function DocumentSheet({
   const t = useT();
   const router = useRouter();
   const isCreate = !recordId;
-  const editable = canWrite && !lockReason && !resource.readOnly;
+  const mayEdit = canWrite && !lockReason && !resource.readOnly;
+  // Scaled down to a phone, the paper is too small to type on: a form takes over, the paper previews.
+  const [scale, setScale] = useState(1);
+  const asForm = mayEdit && scale < 0.62;
+  const editable = mayEdit && !asForm;
   const field = useCallback((name: string) => resource.fields.find((f) => f.name === name), [resource]);
   const positionsChild = resource.children.find((c) => c.name === "positions");
   const writableChild = useMemo(() => new Set((positionsChild?.fields ?? []).filter((f) => !f.readOnly).map((f) => f.name)), [positionsChild]);
@@ -318,7 +320,7 @@ export function DocumentSheet({
     if (errors[name]) setErrors(({ [name]: _, ...rest }) => rest);
   };
   const setLabelsFor = (key: string, l: Record<string, string>) => setLabels((prev) => ({ ...prev, [key]: { ...(prev[key] ?? {}), ...l } }));
-  const setRowsDirty = (next: ChildRow[]) => {
+  const setRowsDirty = (next: ChildRow[] | ((rows: ChildRow[]) => ChildRow[])) => {
     setRows(next);
     setDirty(true);
   };
@@ -337,7 +339,11 @@ export function DocumentSheet({
     });
   };
 
+  // Set at once, unlike `pending`: a double click must not create two invoices.
+  const saving = useRef(false);
   const save = useCallback(() => {
+    if (saving.current) return;
+    saving.current = true;
     const payload: Record<string, unknown> = {};
     for (const f of writableFields) {
       if (!isCreate && f.createOnly) continue;
@@ -346,7 +352,9 @@ export function DocumentSheet({
     }
     if (positionsChild) payload.positions = cleanRows(rows, writableChild);
     start(async () => {
-      const r = await saveRecordAction(tenant, resource.name, recordId ?? null, payload);
+      const r = await saveRecordAction(tenant, resource.name, recordId ?? null, payload).catch(() => ({ ok: false as const, error: t("No connection. Nothing was saved."), fields: undefined }));
+      // After creating, the sheet stays locked until the new page is here.
+      if (!r.ok || !isCreate) saving.current = false;
       if (!r.ok) {
         setErrors(r.fields ?? {});
         toast.error(r.error ?? t("Could not save."));
@@ -361,14 +369,14 @@ export function DocumentSheet({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "s" && (e.metaKey || e.ctrlKey) && editable) {
+      if (e.key === "s" && (e.metaKey || e.ctrlKey) && mayEdit) {
         e.preventDefault();
-        save();
+        if (dirty || isCreate) save();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [save, editable]);
+  }, [save, mayEdit, dirty, isCreate]);
 
   // ----------------------------------------------------------- calculation
   const vatMode = ((values.vat_mode as VatMode) || "excl") as VatMode;
@@ -487,7 +495,6 @@ export function DocumentSheet({
 
   // Fit the sheet into the available width.
   const viewport = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(1);
   useLayoutEffect(() => {
     const el = viewport.current;
     if (!el) return;
@@ -512,13 +519,15 @@ export function DocumentSheet({
   };
   const pickItem = (index: number, id: number | null, label: string | null) => {
     if (!id) return;
-    if (label) setLabelsFor(`positions.${rows[index]._key}.item_id`, { [id]: label });
+    const key = rows[index]._key;
+    if (label) setLabelsFor(`positions.${key}.item_id`, { [id]: label });
     startLookup(async () => {
       const d = await itemDefaultsAction(tenant, id, purchase);
       if (!d) return;
-      setRowsDirty(
-        rows.map((r, i) =>
-          i === index ? { ...r, type: "item", item_id: id, code: d.code, text: d.text, unit_name: d.unit_name, unit_price: String(d.unit_price), tax_id: vatMode === "none" ? null : (d.tax_id ?? r.tax_id ?? defaultTax?.id ?? null) } : r,
+      // Applied to the rows as they are now: typing went on while the product was looked up.
+      setRowsDirty((now) =>
+        now.map((r) =>
+          r._key === key ? { ...r, type: "item", item_id: id, code: d.code, text: d.text, unit_name: d.unit_name, unit_price: String(d.unit_price), tax_id: vatMode === "none" ? null : (d.tax_id ?? r.tax_id ?? defaultTax?.id ?? null) } : r,
         ),
       );
     });
@@ -585,8 +594,57 @@ export function DocumentSheet({
     </Tabs>
   );
 
+  const formFields = (names: string[]) =>
+    names.map((name) =>
+      field(name) ? (
+        <div key={name} className={["date", "due_date", "language", "currency_code"].includes(name) ? undefined : "col-span-2"}>
+          <PanelField
+            field={field(name)}
+            value={values[name]}
+            onChange={(v) => (name === "contact_id" ? pickContact(v) : set(name, v))}
+            {...panelProps}
+            error={errors[name]}
+          />
+        </div>
+      ) : null,
+    );
+  const phoneForm = asForm && (
+    <div className="space-y-4">
+      <div className="neu-card grid grid-cols-2 gap-3 p-4">{formFields(["contact_id", "address", "date", "due_date", "title"])}</div>
+      <PositionsEditor
+        rows={rows}
+        onChange={setRowsDirty}
+        tenant={tenant}
+        labels={labels}
+        onLabels={setLabelsFor}
+        vatMode={vatMode}
+        currency={currency}
+        rounding={rounding[currency] ?? 0.01}
+        taxes={taxes}
+        purchase={purchase}
+        prices={showPrices}
+      />
+      <details className="neu-card group p-4">
+        <summary className="font-display flex cursor-pointer list-none items-center justify-between text-sm font-semibold [&::-webkit-details-marker]:hidden">
+          {t("Texts and details")} <ChevronDown className="size-4 transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="mt-3 grid grid-cols-2 gap-3">
+          {formFields(["header", "footer", "reference", "language", "currency_code", ...(currency !== "CHF" ? ["exchange_rate"] : []), "vat_mode", "contact_person_id", "payment_term_id", "bank_account_id", "project_id"])}
+        </div>
+      </details>
+      {qrProblem && (
+        <p className="text-muted-foreground flex items-center gap-1.5 px-1 text-xs">
+          <QrCode className="size-3.5 shrink-0" /> {qrProblem.text}
+        </p>
+      )}
+      <p className="font-display px-1 pt-2 text-sm font-semibold">{t("Preview")}</p>
+    </div>
+  );
+
   return (
     <div className="space-y-4">
+      <LeaveGuard when={dirty} />
+      {phoneForm}
       <div ref={viewport} className="desk relative overflow-hidden rounded-3xl px-2 py-8 sm:py-12">
         <div className="mx-auto" style={{ width: `${PAGE.width * PX_PER_MM * scale}px`, height: `${(pages * PAGE.height * PX_PER_MM + (pages - 1) * 24) * scale}px` }}>
           <div style={{ transform: `scale(${scale})`, transformOrigin: "top left", width: `${PAGE.width}mm` }}>
@@ -1080,9 +1138,9 @@ export function DocumentSheet({
         </div>
       </div>
 
-      {editable && (
+      {mayEdit && (
         <div className={cn("neu-toolbar sticky bottom-4 z-20 mx-auto flex w-fit items-center gap-2 px-2 py-2 transition-all", !dirty && !isCreate && "opacity-80")}>
-          <span className="text-muted-foreground px-2 text-xs">{dirty || isCreate ? t("Unsaved changes") : t("All saved")}</span>
+          <span className="text-muted-foreground px-2 text-xs">{dirty ? t("Unsaved changes") : isCreate ? t("Not created yet") : t("All saved")}</span>
           {dirty && !isCreate && (
             <button
               type="button"
@@ -1119,7 +1177,8 @@ export function DocumentSheet({
         <textarea
           className="field focus-visible:border-ring focus-visible:ring-ring/50 w-full resize-y border p-3 text-sm outline-none focus-visible:ring-3"
           rows={2}
-          disabled={!editable}
+          disabled={!mayEdit}
+          aria-label={t("Notes for you")}
           value={toStr(values.notes)}
           onChange={(e) => set("notes", e.target.value)}
           placeholder={t("Anything worth remembering about this document…")}

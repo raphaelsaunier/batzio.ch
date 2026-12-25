@@ -2,7 +2,18 @@
 
 import Link from "next/link";
 import { useActionState, useEffect, useRef, useState } from "react";
-import { createCompanyAction, demoLoginAction, loginAction, signupAction, type FormState } from "@/app/(auth)/actions";
+import {
+  changePasswordAction,
+  createCompanyAction,
+  demoLoginAction,
+  forgotPasswordAction,
+  joinCompanyAction,
+  loginAction,
+  resetPasswordAction,
+  saveProfileAction,
+  signupAction,
+  type FormState,
+} from "@/app/(auth)/actions";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -47,7 +58,16 @@ function ErrorBanner({ state }: { state: FormState }) {
   );
 }
 
-export function LoginForm({ next, invite }: { next?: string; invite?: string }) {
+function DoneBanner({ state }: { state: FormState }) {
+  if (!state.done) return null;
+  return (
+    <Alert role="status" className="border-success/40 bg-success/5">
+      <AlertDescription>{state.done}</AlertDescription>
+    </Alert>
+  );
+}
+
+export function LoginForm({ next, invite, email }: { next?: string; invite?: string; email?: string }) {
   const t = useT();
   const [state, action, pending] = useActionState(loginAction, {});
   return (
@@ -58,28 +78,35 @@ export function LoginForm({ next, invite }: { next?: string; invite?: string }) 
       <FieldGroup>
         <Field>
           <FieldLabel>{t("Email")}</FieldLabel>
-          <Input name="email" type="email" autoComplete="email" required defaultValue={state.values?.email} />
+          <Input name="email" type="email" autoComplete="email" required readOnly={!!email} defaultValue={email ?? state.values?.email} />
         </Field>
         <Field>
-          <FieldLabel>{t("Password")}</FieldLabel>
+          <div className="flex items-baseline justify-between gap-2">
+            <FieldLabel>{t("Password")}</FieldLabel>
+            <Link href="/forgot" className="text-sm text-muted-foreground hover:text-foreground hover:underline">
+              {t("Forgot it?")}
+            </Link>
+          </div>
           <Input name="password" type="password" autoComplete="current-password" required />
         </Field>
       </FieldGroup>
       <Button type="submit" className="w-full" size="lg" disabled={pending}>
-        {pending && <Spinner />} {t("Sign in")}
+        {pending && <Spinner />} {invite ? t("Sign in & join") : t("Sign in")}
       </Button>
-      <p className="text-center text-sm text-muted-foreground">
-        {t("New to Batzio?")}{" "}
-        <Link href={invite ? `/signup?invite=${invite}` : "/signup"} className="font-medium text-primary hover:underline">
-          {t("Create an account")}
-        </Link>
-      </p>
+      {!invite && (
+        <p className="text-center text-sm text-muted-foreground">
+          {t("New to Batzio?")}{" "}
+          <Link href="/signup" className="font-medium text-primary hover:underline">
+            {t("Create an account")}
+          </Link>
+        </p>
+      )}
     </form>
   );
 }
 
-/** The shared demo account: its credentials, and a button that signs in with them. */
-export function DemoLogin({ email, password }: { email: string; password: string }) {
+/** One click into the shared demo account. */
+export function DemoLogin() {
   const t = useT();
   const [state, action, pending] = useActionState(demoLoginAction, {});
   return (
@@ -88,12 +115,6 @@ export function DemoLogin({ email, password }: { email: string; password: string
         <p className="font-display font-semibold">{t("Just looking around?")}</p>
         <p className="text-muted-foreground mt-1 text-sm">{t("Open the demo company: a Swiss agency with a year of invoices, bills, payroll and bank statements.")}</p>
       </div>
-      <dl className="bg-muted/60 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-lg px-3 py-2.5 text-sm">
-        <dt className="text-muted-foreground">{t("Email")}</dt>
-        <dd className="font-mono break-all">{email}</dd>
-        <dt className="text-muted-foreground">{t("Password")}</dt>
-        <dd className="font-mono break-all">{password}</dd>
-      </dl>
       <ErrorBanner state={state} />
       <Button type="submit" variant="outline" className="w-full" size="lg" disabled={pending}>
         {pending && <Spinner />} {t("Open the demo")}
@@ -151,7 +172,116 @@ function CompanyFields({ state }: { state: FormState }) {
   );
 }
 
-export function SignupForm({ invite }: { invite?: string }) {
+function NewPassword({ name, error, label }: { name: string; error?: string; label?: string }) {
+  const t = useT();
+  return (
+    <Field invalid={error ? true : undefined}>
+      <FieldLabel>{label ?? t("Password")}</FieldLabel>
+      <Input name={name} type="password" autoComplete="new-password" minLength={10} maxLength={200} required />
+      <FieldDescription>{t("At least 10 characters.")}</FieldDescription>
+      <FieldError>{error}</FieldError>
+    </Field>
+  );
+}
+
+/** For someone who is signed in already: joining takes one click. */
+export function JoinCompanyForm({ invite, company }: { invite: string; company: string }) {
+  const t = useT();
+  const [state, action, pending] = useActionState(joinCompanyAction, {});
+  return (
+    <form action={action} className="space-y-6">
+      <ErrorBanner state={state} />
+      <input type="hidden" name="invite" value={invite} />
+      <Button type="submit" className="w-full" size="lg" disabled={pending}>
+        {pending && <Spinner />} {t("Join {company}", { company })}
+      </Button>
+    </form>
+  );
+}
+
+export function ForgotPasswordForm() {
+  const t = useT();
+  const [state, action, pending] = useActionState(forgotPasswordAction, {});
+  return (
+    <form action={action} className="space-y-6">
+      <ErrorBanner state={state} />
+      <DoneBanner state={state} />
+      {!state.done && (
+        <>
+          <Field>
+            <FieldLabel>{t("Email")}</FieldLabel>
+            <Input name="email" type="email" autoComplete="email" required defaultValue={state.values?.email} />
+          </Field>
+          <Button type="submit" className="w-full" size="lg" disabled={pending}>
+            {pending && <Spinner />} {t("Send me a link")}
+          </Button>
+        </>
+      )}
+      <p className="text-center text-sm">
+        <Link href="/login" className="font-medium text-primary hover:underline">
+          {t("Back to sign in")}
+        </Link>
+      </p>
+    </form>
+  );
+}
+
+export function ResetPasswordForm({ token }: { token: string }) {
+  const t = useT();
+  const [state, action, pending] = useActionState(resetPasswordAction, {});
+  return (
+    <form action={action} className="space-y-6">
+      <ErrorBanner state={state} />
+      <input type="hidden" name="token" value={token} />
+      <NewPassword name="password" label={t("New password")} error={state.fields?.password} />
+      <Button type="submit" className="w-full" size="lg" disabled={pending}>
+        {pending && <Spinner />} {t("Save and sign in")}
+      </Button>
+    </form>
+  );
+}
+
+export function ProfileForm({ name }: { name: string }) {
+  const t = useT();
+  const [state, action, pending] = useActionState(saveProfileAction, {});
+  return (
+    <form action={action} className="space-y-4">
+      <ErrorBanner state={state} />
+      <DoneBanner state={state} />
+      <Field invalid={state.fields?.name ? true : undefined}>
+        <FieldLabel>{t("Your name")}</FieldLabel>
+        <Input name="name" autoComplete="name" required maxLength={120} defaultValue={name} />
+        <FieldError>{state.fields?.name}</FieldError>
+      </Field>
+      <Button type="submit" variant="outline" disabled={pending}>
+        {pending && <Spinner />} {t("Save")}
+      </Button>
+    </form>
+  );
+}
+
+export function ChangePasswordForm() {
+  const t = useT();
+  const [state, action, pending] = useActionState(changePasswordAction, {});
+  const form = useFocusFirstError(state);
+  return (
+    <form ref={form} action={action} className="space-y-4">
+      <ErrorBanner state={state} />
+      <DoneBanner state={state} />
+      <Field invalid={state.fields?.current ? true : undefined}>
+        <FieldLabel>{t("Current password")}</FieldLabel>
+        <Input name="current" type="password" autoComplete="current-password" required />
+        <FieldError>{state.fields?.current}</FieldError>
+      </Field>
+      <NewPassword name="next" label={t("New password")} error={state.fields?.next} />
+      <Button type="submit" variant="outline" disabled={pending}>
+        {pending && <Spinner />} {t("Change password")}
+      </Button>
+    </form>
+  );
+}
+
+export function SignupForm({ invite, email }: { invite?: string; email?: string }) {
   const t = useT();
   const [state, action, pending] = useActionState(signupAction, {});
   const form = useFocusFirstError(state);
@@ -164,15 +294,12 @@ export function SignupForm({ invite }: { invite?: string }) {
           <FieldLabel>{t("Your name")}</FieldLabel>
           <Input name="name" autoComplete="name" required defaultValue={state.values?.name} />
         </Field>
-        <Field>
+        <Field invalid={state.fields?.email ? true : undefined}>
           <FieldLabel>{t("Work email")}</FieldLabel>
-          <Input name="email" type="email" autoComplete="email" required defaultValue={state.values?.email} />
+          <Input name="email" type="email" autoComplete="email" required readOnly={!!email} defaultValue={email ?? state.values?.email} />
+          <FieldError>{state.fields?.email}</FieldError>
         </Field>
-        <Field>
-          <FieldLabel>{t("Password")}</FieldLabel>
-          <Input name="password" type="password" autoComplete="new-password" minLength={10} required />
-          <FieldDescription>{t("At least 10 characters.")}</FieldDescription>
-        </Field>
+        <NewPassword name="password" error={state.fields?.password} />
         {!invite && <CompanyFields state={state} />}
       </FieldGroup>
       <Button type="submit" className="w-full" size="lg" disabled={pending}>
@@ -180,7 +307,7 @@ export function SignupForm({ invite }: { invite?: string }) {
       </Button>
       <p className="text-center text-sm text-muted-foreground">
         {t("Already have an account?")}{" "}
-        <Link href="/login" className="font-medium text-primary hover:underline">
+        <Link href={invite ? `/login?invite=${invite}` : "/login"} className="font-medium text-primary hover:underline">
           {t("Sign in")}
         </Link>
       </p>

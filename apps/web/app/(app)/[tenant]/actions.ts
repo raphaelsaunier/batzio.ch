@@ -8,7 +8,8 @@ import type { Row } from "@batzio/server/resources/types";
 import { globalSearch, itemDefaults, refOptions, type ItemDefaults, type RefOption, type SearchHit as ServerSearchHit } from "@batzio/server/lookup";
 import { createRecord, deleteRecord, runAction, updateRecord } from "@batzio/server/crud";
 import { canCtx } from "@batzio/server/ctx";
-import { AppError, errorText, toAppError } from "@batzio/server/errors";
+import { AppError } from "@batzio/server/errors";
+import { failed } from "@/lib/server/action";
 import { getT } from "@/lib/i18n/server";
 import { tenantCtx } from "@/lib/server/session";
 import { contactSnapshot } from "@/lib/server/document-sheet";
@@ -20,11 +21,6 @@ export interface ActionResponse {
   error?: string;
   fields?: Record<string, string>;
   redirect?: string;
-}
-
-async function fail(error: unknown): Promise<ActionResponse> {
-  const e = toAppError(error);
-  return { ok: false, error: errorText(e, await getT()), fields: e.fields };
 }
 
 function resourceOrThrow(name: string) {
@@ -42,7 +38,7 @@ export async function saveRecordAction(tenant: string, resource: string, id: num
     const t = await getT();
     return { ok: true, id: Number(record.id), message: t(id ? "{label} saved." : "{label} created.", { label: t(res.label) }) };
   } catch (error) {
-    return fail(error);
+    return failed(error);
   }
 }
 
@@ -55,7 +51,7 @@ export async function deleteRecordAction(tenant: string, resource: string, id: n
     const t = await getT();
     return { ok: true, message: t(res.softDelete ? "{label} archived." : "{label} deleted.", { label: t(res.label) }), redirect: `/${tenant}/${resource}` };
   } catch (error) {
-    return fail(error);
+    return failed(error);
   }
 }
 
@@ -72,7 +68,7 @@ export async function runRecordAction(tenant: string, resource: string, id: numb
       redirect: result.redirect ? `/${tenant}/${result.redirect.resource}/${result.redirect.id}` : undefined,
     };
   } catch (error) {
-    return fail(error);
+    return failed(error);
   }
 }
 

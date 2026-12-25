@@ -146,19 +146,77 @@ export async function flagDuplicates(ctx: Ctx, resource: string, record: Row): P
   return best;
 }
 
+/**
+ * What makes a record a repetition of another: two records sharing a key are
+ * duplicates for that reason. Same rules as `findDuplicates`, for a whole table at once.
+ */
+function duplicateKeys(resource: string, row: Row, hash: string | null): [key: string, reason: DuplicateReason, score: number][] {
+  const keys: [string, DuplicateReason, number][] = [];
+  if (resource === "contacts") {
+    const uid = digits(row.vat_number);
+    if (uid.length >= 9) keys.push([`uid:${uid}`, "same_uid", 100]);
+    if (row.email) keys.push([`email:${String(row.email).trim().toLowerCase()}`, "same_email", 95]);
+    const name = normalizeName(row.name_1, row.name_2);
+    if (name.length >= 3) keys.push([`name:${row.type ?? "company"}:${name}`, "same_name", 80]);
+  } else if (resource === "bills") {
+    const ref = compact(row.qr_reference);
+    if (ref.length >= 10) keys.push([`ref:${ref}`, "same_reference", 100]);
+    if (row.contact_id && row.vendor_nr) keys.push([`nr:${row.contact_id}:${compact(row.vendor_nr)}`, "same_supplier_number", 100]);
+  } else if (resource === "expenses" && row.amount && row.date) {
+    if (row.contact_id) keys.push([`contact:${row.amount}:${row.date}:${row.contact_id}`, "same_amount_date", 85]);
+    keys.push([`title:${row.amount}:${row.date}:${normalizeName(row.title)}`, "same_amount_date", 85]);
+  }
+  if (hash) keys.push([`file:${hash}`, "same_file", 100]);
+  return keys;
+}
+
+const DAY = 86_400_000;
+
 /** Looks through everything already in Batzio (after moving in, for instance). */
 export async function scanDuplicates(ctx: Ctx): Promise<number> {
-  let flagged = 0;
+  const hashes = new Map((await ctx.db.all<{ id: number; sha256: string }>("SELECT id, sha256 FROM files WHERE sha256 IS NOT NULL")).map((f) => [f.id, f.sha256]));
+  const inserts: { sql: string; params: unknown[] }[] = [];
   for (const resource of DUPLICATE_RESOURCES) {
     const res = getResource(resource);
     if (!res) continue;
-    const rows = await ctx.db.all<Row>(`SELECT * FROM ${res.table} ORDER BY id`);
-    for (const row of rows) {
+    const known = new Set((await ctx.db.all<{ record_id: number }>("SELECT DISTINCT record_id FROM duplicates WHERE resource = ?", resource)).map((d) => d.record_id));
+    /** The oldest record for each key. */
+    const first = new Map<string, number>();
+    /** Bills by supplier and amount: the same one again within three days is suspicious. */
+    const amounts = new Map<string, { id: number; day: number }[]>();
+    for (const row of await ctx.db.all<Row>(`SELECT * FROM ${res.table} ORDER BY id`)) {
       if (row.archived_at) continue;
-      const before = await ctx.db.value<number>("SELECT COUNT(*) FROM duplicates WHERE resource = ? AND record_id = ?", resource, row.id);
-      if (before) continue;
-      if (await flagDuplicates(ctx, resource, row)) flagged++;
+      const id = Number(row.id);
+      const hash = resource === "files" ? ((row.sha256 as string | null) ?? null) : (hashes.get(Number(row.file_id)) ?? null);
+      let best: DuplicateMatch | null = null;
+      const consider = (originalId: number, reason: DuplicateReason, score: number) => {
+        if (!best || score > best.score || (score === best.score && originalId < best.originalId)) best = { originalId, reason, score };
+      };
+      for (const [key, reason, score] of duplicateKeys(resource, row, hash)) {
+        const original = first.get(key);
+        if (original === undefined) first.set(key, id);
+        else consider(original, reason, score);
+      }
+      if (resource === "bills" && row.contact_id && row.total && row.date) {
+        const key = `${row.contact_id}:${row.total}`;
+        const day = Date.parse(String(row.date)) / DAY;
+        const same = amounts.get(key) ?? [];
+        const near = same.find((b) => Math.abs(b.day - day) <= 3);
+        if (near) consider(near.id, "same_amount_date", 85);
+        same.push({ id, day });
+        amounts.set(key, same);
+      }
+      const match = best as DuplicateMatch | null;
+      if (!match || known.has(id)) continue;
+      inserts.push({
+        sql: "INSERT OR IGNORE INTO duplicates (resource, record_id, original_id, reason, score, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        params: [resource, id, match.originalId, match.reason, match.score, ctx.actor.name, ctx.actor.name],
+      });
     }
+  }
+  let flagged = 0;
+  for (let i = 0; i < inserts.length; i += 100) {
+    for (const r of await ctx.db.batch(inserts.slice(i, i + 100))) flagged += r.changes;
   }
   return flagged;
 }

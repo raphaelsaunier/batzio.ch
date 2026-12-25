@@ -3,11 +3,25 @@
  * avoid floating point drift; APIs and forms use decimal major units.
  */
 
+/**
+ * Reads a number the way people here type it: 1234.5, 1'234.50, 1’234,50, 1.234,50 or 1,234.50.
+ * With both signs present, the last one is the decimal sign. Null when it is no number.
+ */
+export function parseDecimal(value: unknown): number | null {
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  let s = String(value ?? "").replace(/['’‘`\s]/g, "").replace(/^[−–]/, "-");
+  if (!s) return null;
+  const comma = s.lastIndexOf(",");
+  const dot = s.lastIndexOf(".");
+  if (comma >= 0 && dot >= 0) s = comma > dot ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, "");
+  else if (comma >= 0) s = s.replace(",", ".");
+  return /^[+-]?(\d+\.?\d*|\.\d+)$/.test(s) ? Number(s) : null;
+}
+
 /** Converts a decimal amount (e.g. 12.35 or "12.35") to integer cents. */
 export function toCents(value: number | string | null | undefined): number {
-  if (value === null || value === undefined || value === "") return 0;
-  const n = typeof value === "number" ? value : Number(String(value).replace(/['’\s]/g, "").replace(",", "."));
-  if (!Number.isFinite(n)) return 0;
+  const n = parseDecimal(value);
+  if (n === null) return 0;
   // Round half away from zero, compensating for binary representation (1.005 → 101).
   const scaled = n * 100;
   return Math.sign(scaled) * Math.round(Math.abs(scaled) + 1e-8);

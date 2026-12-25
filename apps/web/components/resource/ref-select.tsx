@@ -22,11 +22,15 @@ function useOptions(tenant: string, resource: string, filter?: Record<string, st
   const [options, setOptions] = useState<RefOption[]>([]);
   const [loading, start] = useTransition();
   const loaded = useRef(false);
+  const latest = useRef(0);
   const filterKey = JSON.stringify(filter ?? {});
 
   const load = (q: string) =>
     start(async () => {
-      setOptions(await refOptionsAction(tenant, resource, q, filter));
+      const turn = ++latest.current;
+      const found = await refOptionsAction(tenant, resource, q, filter);
+      if (turn !== latest.current) return;
+      setOptions(found);
       loaded.current = true;
     });
 
@@ -68,6 +72,8 @@ export function RefSelect({
   invalid,
   className,
   compact,
+  id,
+  name,
 }: {
   tenant: string;
   resource: string;
@@ -80,6 +86,9 @@ export function RefSelect({
   invalid?: boolean;
   className?: string;
   compact?: boolean;
+  id?: string;
+  /** What the picker is for, where no visible label names it. */
+  name?: string;
 }) {
   const t = useT();
   const [open, setOpen] = useState(false);
@@ -87,6 +96,7 @@ export function RefSelect({
   const display = value ? (label ?? `#${value}`) : null;
 
   return (
+    <div className={cn("relative w-full min-w-0", className)}>
     <Popover
       open={open}
       onOpenChange={(o) => {
@@ -100,28 +110,17 @@ export function RefSelect({
           <button
             type="button"
             role="combobox"
+            id={id}
+            aria-label={name}
             aria-expanded={open}
             aria-invalid={invalid}
-            className={cn(TRIGGER, "h-8 justify-between gap-1.5", compact && "h-7 text-xs", !display && "text-muted-foreground", className)}
+            className={cn(TRIGGER, "h-8 justify-between gap-1.5", compact && "h-7 text-xs", !display && "text-muted-foreground", display && !disabled && "pr-1")}
           />
         }
       >
         <span className="truncate">{display ?? placeholder ?? t("Select…")}</span>
-        <span className="flex items-center gap-1">
-          {display && !disabled && (
-            <span
-              role="button"
-              tabIndex={-1}
-              aria-label={t("Clear")}
-              className="rounded p-0.5 opacity-50 hover:bg-muted hover:opacity-100"
-              onClick={(e) => {
-                e.stopPropagation();
-                onChange(null, null);
-              }}
-            >
-              <X className="size-3.5" />
-            </span>
-          )}
+        {/* Room for the clear button, which sits on top: a button can't hold another one. */}
+        <span className={cn("flex shrink-0 items-center", display && !disabled && "pl-5")}>
           <ChevronsUpDown className="size-3.5 opacity-50" />
         </span>
       </PopoverTrigger>
@@ -155,6 +154,17 @@ export function RefSelect({
         </Command>
       </PopoverContent>
     </Popover>
+      {display && !disabled && (
+        <button
+          type="button"
+          aria-label={t("Clear")}
+          className="hover:bg-muted absolute inset-y-0 right-5 my-auto flex size-5 items-center justify-center rounded opacity-50 hover:opacity-100 focus-visible:opacity-100"
+          onClick={() => onChange(null, null)}
+        >
+          <X className="size-3.5" />
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -165,7 +175,11 @@ export function TagsSelect({
   labels,
   onChange,
   disabled,
+  id,
+  name,
 }: {
+  id?: string;
+  name?: string;
   tenant: string;
   resource: string;
   value: number[];
@@ -188,7 +202,7 @@ export function TagsSelect({
         if (o) ensureLoaded();
       }}
     >
-      <PopoverTrigger disabled={disabled} render={<button type="button" className={cn(TRIGGER, "min-h-8 justify-start gap-1 px-2 py-1")} />}>
+      <PopoverTrigger disabled={disabled} render={<button type="button" id={id} aria-label={name} className={cn(TRIGGER, "min-h-8 justify-start gap-1 px-2 py-1")} />}>
         {value.length === 0 && <span className="text-muted-foreground">{t("Select…")}</span>}
         <span className="flex flex-wrap gap-1">
           {value.map((id) => (

@@ -2,7 +2,7 @@ import { apiContext } from "../api/context";
 import { requestLocale } from "../api/locale";
 import { renderMsg } from "@batzio/i18n";
 import { tFor } from "@batzio/i18n/server";
-import type { Ctx } from "../ctx";
+import { assertCan, type Ctx } from "../ctx";
 import { getEnv } from "../env";
 import { toAppError } from "../errors";
 import { MAX_FILE_BYTES, storeFile } from "../files";
@@ -83,6 +83,7 @@ export async function handleDrop(request: Request): Promise<Response> {
   const ctx = await context(request);
   if (ctx instanceof Response) return ctx;
   try {
+    assertCan(ctx, "files", "write");
     const form = await request.formData();
     const files: { name: string; type: string; bytes: ArrayBuffer }[] = [];
     for (const value of form.getAll("files")) {

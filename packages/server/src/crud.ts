@@ -238,8 +238,10 @@ export function listParamsFrom(search: URLSearchParams | Record<string, string |
 
 const escapeLike = (v: string) => v.replace(/[\\%_]/g, (c) => `\\${c}`);
 
-export function buildWhere(res: ResourceDef, params: ListParams): { sql: string; args: unknown[] } {
+export function buildWhere(ctx: Ctx, res: ResourceDef, params: ListParams): { sql: string; args: unknown[] } {
   const clauses: string[] = [];
+  const visible = res.visible?.(ctx);
+  if (visible) clauses.push(visible);
   const args: unknown[] = [];
   for (const [k, v] of Object.entries(res.scope ?? {})) {
     clauses.push(`${ident(k)} = ?`);
@@ -250,8 +252,9 @@ export function buildWhere(res: ResourceDef, params: ListParams): { sql: string;
     else if (params.archived !== "include") clauses.push("archived_at IS NULL");
   }
   if (params.ids?.length) {
-    clauses.push(`id IN (${placeholders(params.ids.length)})`);
-    args.push(...params.ids);
+    // One JSON parameter: D1 allows a hundred bound values per statement.
+    clauses.push("id IN (SELECT value FROM json_each(?))");
+    args.push(JSON.stringify(params.ids));
   }
   if (params.q) {
     const like = `%${escapeLike(params.q)}%`;
@@ -312,8 +315,8 @@ export function buildWhere(res: ResourceDef, params: ListParams): { sql: string;
         break;
       case "in": {
         const values = raw.split(",").map((v) => conv(v.trim()));
-        clauses.push(`${col} IN (${placeholders(values.length)})`);
-        args.push(...values);
+        clauses.push(`${col} IN (SELECT value FROM json_each(?))`);
+        args.push(JSON.stringify(values));
         break;
       }
       default:
@@ -331,9 +334,10 @@ function orderBy(res: ResourceDef, params: ListParams): string {
   return `ORDER BY ${ident(sort)} ${dir === "ASC" ? "ASC" : "DESC"}, id DESC`;
 }
 
-export async function listRecords(ctx: Ctx, res: ResourceDef, params: ListParams = {}): Promise<ListResult> {
+/** One page of records; `count: false` skips counting all of them (`total` is then -1). */
+export async function listRecords(ctx: Ctx, res: ResourceDef, params: ListParams = {}, opts: { count?: boolean } = {}): Promise<ListResult> {
   assertCan(ctx, res.area, "read");
-  const where = buildWhere(res, params);
+  const where = buildWhere(ctx, res, params);
   const limit = params.limit ?? 25;
   const offset = params.offset ?? 0;
   const [rows, total] = await Promise.all([
@@ -343,7 +347,7 @@ export async function listRecords(ctx: Ctx, res: ResourceDef, params: ListParams
       limit,
       offset,
     ),
-    ctx.db.value<number>(`SELECT COUNT(*) FROM ${ident(res.table)} ${where.sql}`, ...where.args),
+    opts.count === false ? Promise.resolve(-1) : ctx.db.value<number>(`SELECT COUNT(*) FROM ${ident(res.table)} ${where.sql}`, ...where.args),
   ]);
   return { rows, total: total ?? 0, limit, offset };
 }
@@ -351,7 +355,7 @@ export async function listRecords(ctx: Ctx, res: ResourceDef, params: ListParams
 /** Sums numeric columns over all rows matching the list parameters. */
 export async function sumColumns(ctx: Ctx, res: ResourceDef, params: ListParams, columns: string[]): Promise<Record<string, number>> {
   if (!columns.length) return {};
-  const where = buildWhere(res, params);
+  const where = buildWhere(ctx, res, params);
   const row = await ctx.db.first<Record<string, number | null>>(
     `SELECT ${columns.map((c) => `SUM(${ident(c)}) AS ${ident(c)}`).join(", ")} FROM ${ident(res.table)} ${where.sql}`,
     ...where.args,
@@ -359,15 +363,16 @@ export async function sumColumns(ctx: Ctx, res: ResourceDef, params: ListParams,
   return Object.fromEntries(columns.map((c) => [c, Number(row?.[c] ?? 0)]));
 }
 
-/** Streams every matching row (for exports), in pages. */
-export async function listAll(ctx: Ctx, res: ResourceDef, params: ListParams = {}, max = 20_000): Promise<Row[]> {
+/** Every matching row (for exports), in pages; nothing is left out. */
+export async function listAll(ctx: Ctx, res: ResourceDef, params: ListParams = {}): Promise<Row[]> {
+  assertCan(ctx, res.area, "read");
+  const where = buildWhere(ctx, res, params);
   const out: Row[] = [];
-  for (let offset = 0; offset < max; offset += 500) {
-    const page = await listRecords(ctx, res, { ...params, limit: 500, offset });
-    out.push(...page.rows);
-    if (page.rows.length < 500) break;
+  for (;;) {
+    const rows = await ctx.db.all<Row>(`SELECT * FROM ${ident(res.table)} ${where.sql} ${orderBy(res, params)} LIMIT ? OFFSET ?`, ...where.args, 2000, out.length);
+    for (const row of rows) out.push(row);
+    if (rows.length < 2000) return out;
   }
-  return out;
 }
 
 async function loadChildren(ctx: Ctx, child: ChildDef, parentId: number): Promise<Row[]> {
@@ -380,8 +385,9 @@ async function loadChildren(ctx: Ctx, child: ChildDef, parentId: number): Promis
 export async function findRecord(ctx: Ctx, res: ResourceDef, id: number, withChildren = true): Promise<Row | null> {
   assertCan(ctx, res.area, "read");
   const scope = Object.entries(res.scope ?? {});
+  const visible = res.visible?.(ctx);
   const row = await ctx.db.first<Row>(
-    `SELECT * FROM ${ident(res.table)} WHERE id = ?${scope.map(([k]) => ` AND ${ident(k)} = ?`).join("")}`,
+    `SELECT * FROM ${ident(res.table)} WHERE id = ?${scope.map(([k]) => ` AND ${ident(k)} = ?`).join("")}${visible ? ` AND ${visible}` : ""}`,
     id,
     ...scope.map(([, v]) => v),
   );
@@ -424,14 +430,11 @@ export async function refLabels(
       const ids = [...entry.ids].filter((n) => Number.isFinite(n));
       const labels: Record<string, string> = {};
       if (def && ids.length) {
-        for (let i = 0; i < ids.length; i += 90) {
-          const chunk = ids.slice(i, i + 90);
-          const found = await ctx.db.all<{ id: number; label: string }>(
-            `SELECT id, (${def.titleSql}) AS label FROM ${ident(def.table)} WHERE id IN (${placeholders(chunk.length)})`,
-            ...chunk,
-          );
-          for (const r of found) labels[String(r.id)] = r.label;
-        }
+        const found = await ctx.db.all<{ id: number; label: string }>(
+          `SELECT id, (${def.titleSql}) AS label FROM ${ident(def.table)} WHERE id IN (SELECT value FROM json_each(?))`,
+          JSON.stringify(ids),
+        );
+        for (const r of found) labels[String(r.id)] = r.label;
       }
       for (const name of entry.fields) out[name] = labels;
     }),

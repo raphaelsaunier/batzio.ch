@@ -7,6 +7,7 @@ import { AREA_LABELS, ROLE_LABELS, ROLES } from "@batzio/core/permissions";
 import { listResources } from "../../src/resources/registry";
 import type { FieldDef } from "../../src/resources/types";
 import { DEFAULT_SEQUENCES } from "../../src/numbering";
+import { DEFAULT_TAXES, VAT_FORM_DIGITS } from "@batzio/core/swiss/vat";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const DIRS = ["apps/web/app", "apps/web/components", "apps/web/lib", "apps/api/src", "packages/core/src", "packages/i18n/src", "packages/server/src"];
@@ -74,7 +75,7 @@ function fieldKeys(fields: FieldDef[], keys: Set<string>) {
 
 /** Strings that live in data structures (resource definitions, navigation, …). */
 export function runtimeKeys(): Set<string> {
-  const keys = new Set<string>();
+  const keys = new Set<string>(DEFAULT_TAXES.map((t) => t.name));
   for (const r of listResources()) {
     keys.add(r.label);
     keys.add(r.labelPlural);
@@ -112,6 +113,7 @@ export function runtimeKeys(): Set<string> {
   for (const v of Object.values(AREA_LABELS)) keys.add(v);
   for (const s of DEFAULT_SEQUENCES) keys.add(s.label);
   for (const tool of toolkit()) keys.add(tool.title);
+  for (const label of Object.values(VAT_FORM_DIGITS)) keys.add(label);
   keys.delete("");
   return keys;
 }

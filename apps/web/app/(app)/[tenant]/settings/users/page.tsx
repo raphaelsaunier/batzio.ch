@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { InviteForm, MemberControls } from "@/components/settings/team";
+import { InviteForm, MemberControls, WithdrawInvitation } from "@/components/settings/team";
 import { PageBody, PageHeader } from "@/components/shell/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -27,17 +27,17 @@ export default async function UsersPage({ params }: { params: Promise<{ tenant: 
       <PageHeader title={t("Users & roles")} description={t("Who has access to this company, and what they can do.")} crumbs={[{ label: t("Settings"), href: `/${tenant}/settings` }, { label: t("Users & roles") }]} />
       <PageBody>
         {canManage && (
-          <Card className="shadow-xs">
+          <Card>
             <CardHeader>
               <CardTitle>{t("Invite a colleague or your fiduciary")}</CardTitle>
-              <CardDescription>{t("Existing Batzio users are added immediately; others receive an invitation link.")}</CardDescription>
+              <CardDescription>{t("They get a personal link and join by signing in with that email address.")}</CardDescription>
             </CardHeader>
             <CardContent>
               <InviteForm tenant={tenant} />
             </CardContent>
           </Card>
         )}
-        <Card className="overflow-hidden py-0 shadow-xs">
+        <Card className="overflow-hidden py-0">
           <Table>
             <TableHeader className="bg-muted/50">
               <TableRow>
@@ -56,7 +56,7 @@ export default async function UsersPage({ params }: { params: Promise<{ tenant: 
                   <TableCell>{m.email}</TableCell>
                   <TableCell className="text-muted-foreground">{m.last_login_at ? formatDateTime(m.last_login_at) : "—"}</TableCell>
                   <TableCell>
-                    <MemberControls tenant={tenant} userId={m.user_id} role={m.role} isSelf={m.user_id === ctx.user?.id} canManage={canManage} />
+                    <MemberControls tenant={tenant} userId={m.user_id} name={m.name} role={m.role} isSelf={m.user_id === ctx.user?.id} canManage={canManage && (ctx.role === "owner" || m.role !== "owner")} />
                   </TableCell>
                 </TableRow>
               ))}
@@ -66,14 +66,19 @@ export default async function UsersPage({ params }: { params: Promise<{ tenant: 
                     <Badge variant="outline">{t("Invited")}</Badge>
                   </TableCell>
                   <TableCell>{i.email}</TableCell>
-                  <TableCell>expires {formatDateTime(i.expires_at)}</TableCell>
-                  <TableCell className="text-right">{t(ROLE_LABELS[i.role as keyof typeof ROLE_LABELS] ?? i.role)}</TableCell>
+                  <TableCell>{t("Valid until {date}", { date: formatDateTime(i.expires_at) })}</TableCell>
+                  <TableCell>
+                    <div className="flex items-center justify-end gap-2">
+                      {t(ROLE_LABELS[i.role as keyof typeof ROLE_LABELS] ?? i.role)}
+                      {canManage && <WithdrawInvitation tenant={tenant} id={i.id} email={i.email} />}
+                    </div>
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
         </Card>
-        <Card className="shadow-xs">
+        <Card>
           <CardHeader>
             <CardTitle>{t("Role permissions")}</CardTitle>
             <CardDescription>{t("Roles apply to the web app, the REST API and MCP alike.")}</CardDescription>

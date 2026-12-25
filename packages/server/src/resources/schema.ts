@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseDecimal } from "@batzio/core/money";
 import { isValidIban } from "@batzio/core/swiss/iban";
 import type { ChildDef, FieldDef, ResourceDef, Row } from "./types";
 
@@ -118,8 +119,7 @@ export function coerceInput(fields: FieldDef[], input: Row): Row {
       const t = v.trim();
       if (t === "" && field.type !== "json") v = null;
       else if (NUMERIC.has(field.type)) {
-        const n = Number(t.replace(/['’\s]/g, "").replace(",", "."));
-        v = Number.isFinite(n) ? n : t;
+        v = parseDecimal(t) ?? t;
       } else if (field.type === "boolean") v = t === "true" || t === "1" || t === "on";
       else if (field.type === "iban") v = t.replace(/\s+/g, "").toUpperCase();
       else if (field.type === "tags") v = t.split(",").map((x) => Number(x.trim())).filter(Number.isFinite);

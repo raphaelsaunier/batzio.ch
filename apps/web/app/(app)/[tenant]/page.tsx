@@ -58,8 +58,8 @@ export default async function TodayPage({ params }: { params: Promise<{ tenant: 
 
   return (
     <PageBody className="space-y-8 pt-2">
-      <section className="bg-hero relative overflow-hidden rounded-3xl border p-5 shadow-sm sm:p-8">
-        <div className="relative z-10 flex flex-col gap-6 lg:flex-row lg:items-start">
+      <section className="bg-hero @container relative overflow-hidden rounded-3xl border p-5 shadow-sm sm:p-8">
+        <div className="relative z-10 flex flex-col gap-6 @4xl:flex-row @4xl:items-start">
           <div className="min-w-0 flex-1 space-y-5">
             <div className="flex items-center gap-4">
               {/* Always a friendly hello: urgency is shown on the items under "Needs you", not on Batzi's face. */}
@@ -77,7 +77,7 @@ export default async function TodayPage({ params }: { params: Promise<{ tenant: 
             <ExampleChips />
             {address && <InboxAddress address={address} />}
           </div>
-          {weather && <MoneyWeather weather={weather} className="w-full lg:w-[340px] lg:shrink-0" />}
+          {weather && <MoneyWeather weather={weather} className="w-full @4xl:w-[340px] @4xl:shrink-0" />}
         </div>
       </section>
 
@@ -113,7 +113,7 @@ export default async function TodayPage({ params }: { params: Promise<{ tenant: 
 
       {finance && (
         <section className="grid gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-          <Card className="shadow-xs">
+          <Card>
             <CardHeader>
               <CardTitle className="font-display">{t("Money in, money out")}</CardTitle>
               <CardDescription>{t("Last 12 months, straight from the books")}</CardDescription>
@@ -122,7 +122,7 @@ export default async function TodayPage({ params }: { params: Promise<{ tenant: 
               <RevenueChart data={d.monthly} />
             </CardContent>
           </Card>
-          <Card className="shadow-xs">
+          <Card>
             <CardHeader>
               <CardTitle className="font-display">{t("Favourite customers")}</CardTitle>
               <CardDescription>{t("Invoiced this year, before VAT")}</CardDescription>
@@ -149,7 +149,7 @@ export default async function TodayPage({ params }: { params: Promise<{ tenant: 
       )}
 
       {canCtx(ctx, "audit", "read") && d.activity.length > 0 && (
-        <Card className="shadow-xs">
+        <Card>
           <CardHeader className="flex flex-row items-center justify-between">
             <div>
               <CardTitle className="font-display">{t("What happened lately")}</CardTitle>

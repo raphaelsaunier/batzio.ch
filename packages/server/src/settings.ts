@@ -31,6 +31,9 @@ export interface AccountingSettings {
   vat_accounting_type: "agreed" | "collected";
   vat_net_tax_rate_1: number | null;
   vat_net_tax_rate_2: number | null;
+  /** ESTV activity codes of the two net tax rates (required in returns since 2025). */
+  vat_activity_id_1: string | null;
+  vat_activity_id_2: string | null;
   base_currency: string;
   /** Final total rounding for CHF documents (0.05 = 5 Rappen). */
   chf_rounding: number;
@@ -82,6 +85,8 @@ export const DEFAULT_ACCOUNTING: AccountingSettings = {
   vat_accounting_type: "agreed",
   vat_net_tax_rate_1: null,
   vat_net_tax_rate_2: null,
+  vat_activity_id_1: null,
+  vat_activity_id_2: null,
   base_currency: "CHF",
   chf_rounding: 0.05,
   default_payment_days: 30,

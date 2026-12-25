@@ -45,6 +45,7 @@ export const ENTRY_TYPES = [
   opt("vat_settlement", "VAT settlement", "muted"),
   opt("opening", "Opening", "muted"),
   opt("closing", "Closing", "muted"),
+  opt("fx_revaluation", "Currency revaluation", "muted"),
   opt("reversal", "Reversal", "danger"),
 ];
 

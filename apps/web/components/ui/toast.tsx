@@ -44,8 +44,9 @@ const tones: Partial<Record<ToastType, string>> = {
 }
 
 /*
- * A stack at the bottom edge: toasts sit 14px apart, the ones behind peek
- * out above the newest, 5% smaller each, and hovering spreads them out.
+ * A stack at the top edge, away from the save buttons at the foot of every form:
+ * toasts sit 14px apart, the ones behind peek out below the newest, 5% smaller
+ * each, and hovering spreads them out.
  */
 function Toaster({
   className,
@@ -57,12 +58,14 @@ function Toaster({
   const t = useT()
   return (
     <ToastRegion
+      side="top"
+      align="center"
       shortcut={shortcut}
       aria-label={t("Notifications")}
       pendingAnnouncement={t("Loading…")}
       className={cn(
         // fixed: keeps the server-rendered region out of the page flow until ui-sdk positions it.
-        "fixed m-6 h-(--toast-front-height) w-[356px] data-expanded:h-[calc(var(--toast-stack-height)_+_(var(--toast-count)_-_1)_*_14px)] max-[600px]:m-4 max-[600px]:w-[calc(100vw_-_2rem)]",
+        "fixed my-3 h-(--toast-front-height) w-[356px] data-expanded:h-[calc(var(--toast-stack-height)_+_(var(--toast-count)_-_1)_*_14px)] max-[600px]:w-[calc(100vw_-_2rem)]",
         className
       )}
       {...props}
@@ -72,7 +75,7 @@ function Toaster({
         return (
           <Toast
             className={cn(
-              "absolute inset-x-0 bottom-0 z-[calc(100_-_var(--toast-index))] flex h-(--toast-height) translate-x-[var(--toast-swipe-x,0px)] translate-y-[calc(var(--y)_+_var(--toast-swipe-y,0px))] scale-[calc(1_-_var(--toast-index)_*_0.05)] items-center gap-1.5 rounded-lg border p-4 text-[13px] shadow-[0_4px_12px_rgba(0,0,0,0.1)] wrap-anywhere outline-none select-none [--y:calc(var(--toast-index)_*_-14px)] transition-[translate,scale,opacity,height,box-shadow] duration-400 *:transition-opacity *:duration-400 focus-visible:shadow-[0_4px_12px_rgba(0,0,0,0.1),0_0_0_2px_rgba(0,0,0,0.2)] not-data-front:not-data-expanded:h-(--toast-front-height) not-data-front:not-data-expanded:*:opacity-0 data-expanded:scale-100 data-expanded:[--y:calc(-1_*_(var(--toast-offset)_+_var(--toast-index)_*_14px))] data-starting-style:opacity-0 data-starting-style:transition-none data-starting-style:data-front:[--y:100%] data-ending-style:opacity-0 data-ending-style:data-front:[--y:100%] data-swiping:transition-none data-[swipe-direction=left]:-translate-x-full data-[swipe-direction=right]:translate-x-full motion-reduce:transition-none",
+              "absolute inset-x-0 top-0 z-[calc(100_-_var(--toast-index))] flex h-(--toast-height) translate-x-[var(--toast-swipe-x,0px)] translate-y-[calc(var(--y)_+_var(--toast-swipe-y,0px))] scale-[calc(1_-_var(--toast-index)_*_0.05)] items-center gap-1.5 rounded-lg border p-4 text-[13px] shadow-[0_4px_12px_rgba(0,0,0,0.1)] wrap-anywhere outline-none select-none [--y:calc(var(--toast-index)_*_14px)] transition-[translate,scale,opacity,height,box-shadow] duration-400 *:transition-opacity *:duration-400 focus-visible:shadow-[0_4px_12px_rgba(0,0,0,0.1),0_0_0_2px_rgba(0,0,0,0.2)] not-data-front:not-data-expanded:h-(--toast-front-height) not-data-front:not-data-expanded:*:opacity-0 data-expanded:scale-100 data-expanded:[--y:calc(var(--toast-offset)_+_var(--toast-index)_*_14px)] data-starting-style:opacity-0 data-starting-style:transition-none data-starting-style:data-front:[--y:-100%] data-ending-style:opacity-0 data-ending-style:data-front:[--y:-100%] data-swiping:transition-none data-[swipe-direction=left]:-translate-x-full data-[swipe-direction=right]:translate-x-full motion-reduce:transition-none",
               tone
                 ? cn(rich, tone)
                 : "border-border bg-popover text-popover-foreground"
@@ -80,7 +83,7 @@ function Toaster({
           >
             {toast.type !== "loading" && (
               <ToastClose
-                aria-label="Close toast"
+                aria-label={t("Close")}
                 className="absolute top-0 left-0 z-1 flex size-5 -translate-x-[35%] -translate-y-[35%] cursor-pointer items-center justify-center rounded-full border border-inherit bg-inherit p-0 hover:border-border hover:bg-muted [&_svg]:size-3"
               >
                 <XIcon />

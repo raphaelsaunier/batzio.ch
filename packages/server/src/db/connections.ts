@@ -3,6 +3,7 @@ import { createD1Database, D1HttpDatabase } from "./d1-http";
 import { migrate } from "./migrate";
 import { controlMigrations } from "./migrations/control";
 import { tenantMigrations } from "./migrations/tenant";
+import { AppError } from "../errors";
 import type { D1LikeDatabase } from "./types";
 
 export interface TenantDbLocator {
@@ -104,10 +105,11 @@ export async function allocateTenantDatabase(env: DbEnv, control: Db, tenantSlug
     return { db_strategy: "http", db_binding: null, d1_database_id: id };
   }
 
-  throw new Error(
+  console.error(
     "No tenant database available. Add slots with `pnpm db:slots add 10` and redeploy, " +
       "or configure CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_D1_TOKEN.",
   );
+  throw new AppError("conflict", "No new companies can be created right now. Please try again later.");
 }
 
 /** Number of unused binding slots, for capacity monitoring. */

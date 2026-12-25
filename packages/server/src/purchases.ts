@@ -2,7 +2,7 @@ import { splitAmount } from "@batzio/core/calc/documents";
 import { addDays, today } from "@batzio/core/format";
 import type { Row } from "./resources/types";
 import { SYSTEM_ACCOUNTS } from "@batzio/core/swiss/chart-of-accounts";
-import { accountIdByNumber, assertPeriodOpen, exchangeRateFor, postEntry, reverseEntry, systemAccount, type EntryLineInput } from "./accounting";
+import { absorbRounding, accountIdByNumber, assertPeriodOpen, exchangeRateFor, postEntry, reverseEntry, systemAccount, type EntryLineInput } from "./accounting";
 import { patchColumns } from "./crud";
 import type { Ctx } from "./ctx";
 import { AppError } from "./errors";
@@ -175,7 +175,7 @@ export async function bookBill(ctx: Ctx, record: Row): Promise<void> {
     sourceId: bill.id,
     currency: bill.currency_code,
     exchangeRate: fx,
-    lines,
+    lines: fx === 1 ? lines : absorbRounding(lines, payables, -Math.round(bill.total * fx)),
   });
   await patchColumns(ctx, { table: "bills" }, bill.id, {
     status: "booked",
@@ -224,6 +224,8 @@ export async function schedulePayment(
   ctx: Ctx,
   record: Row,
   input: { execution_date?: string | null; amount?: number | null; bank_account_id?: number | null },
+  /** Payments that already happened (cash, card, e-banking) need no IBAN. */
+  opts: { executed?: boolean } = {},
 ): Promise<number> {
   const bill = record as unknown as BillRow;
   if (!["booked", "partial"].includes(bill.status)) throw new AppError("conflict", "Book the bill before scheduling a payment.");
@@ -231,7 +233,7 @@ export async function schedulePayment(
     (await ctx.db.value<number>("SELECT COALESCE(SUM(amount), 0) FROM outgoing_payments WHERE bill_id = ? AND status IN ('open','exported')", bill.id)) ?? 0;
   const amount = input.amount ?? bill.amount_open - scheduled;
   if (amount <= 0) throw new AppError("conflict", "The bill is already fully scheduled or paid.");
-  if (!bill.iban) throw new AppError("validation", "The bill has no IBAN to pay to.", { iban: "Required" });
+  if (!bill.iban && !opts.executed) throw new AppError("validation", "The bill has no IBAN to pay to.", { iban: "Required" });
   const supplier = await loadContact(ctx, bill.contact_id);
   const { bankAccountId } = await bankLedger(ctx, input.bank_account_id);
   const res = await ctx.db.run(
@@ -256,6 +258,7 @@ export async function schedulePayment(
 export interface OutgoingPaymentRow {
   id: number;
   bill_id: number | null;
+  payslip_id?: number | null;
   contact_id: number | null;
   execution_date: string;
   amount: number;
@@ -285,13 +288,18 @@ export async function markOutgoingPaid(
 
   const accounting = await getSettings(ctx, "accounting");
   const baseCurrency = accounting.base_currency || "CHF";
-  const isSalary = !p.bill_id && !!p.message?.startsWith("Salary ");
+  const isSalary = !!p.payslip_id;
   const debitAccount = isSalary
     ? await systemAccount(ctx, "salaryPayable")
     : await accountIdByNumber(ctx, SYSTEM_ACCOUNTS.payables);
   const { ledger } = await bankLedger(ctx, p.bank_account_id);
-  const billFx = p.bill_id ? ((await ctx.db.value<number>("SELECT exchange_rate FROM bills WHERE id = ?", p.bill_id)) ?? 1) : 1;
-  const bookAmount = Math.round(p.amount * billFx);
+  const bill = p.bill_id
+    ? await ctx.db.first<{ exchange_rate: number; amount_paid: number }>("SELECT exchange_rate, amount_paid FROM bills WHERE id = ?", p.bill_id)
+    : null;
+  const billFx = bill?.exchange_rate || 1;
+  const paidBefore = bill?.amount_paid ?? 0;
+  // Cumulated, so that partial payments add up to the booked total.
+  const bookAmount = Math.round((paidBefore + p.amount) * billFx) - Math.round(paidBefore * billFx);
 
   let settledBase = bookAmount;
   if (opts?.amount_base !== null && opts?.amount_base !== undefined) {
@@ -319,8 +327,8 @@ export async function markOutgoingPaid(
     const diff = settledBase - bookAmount;
     lines.push(
       diff > 0
-        ? { debit_account_id: fxAccount, credit_account_id: debitAccount, amount: diff, description: "Exchange rate difference", contact_id: p.contact_id }
-        : { debit_account_id: debitAccount, credit_account_id: fxAccount, amount: -diff, description: "Exchange rate difference", contact_id: p.contact_id },
+        ? { debit_account_id: fxAccount, credit_account_id: debitAccount, amount: diff, amount_foreign: 0, description: "Exchange rate difference", contact_id: p.contact_id }
+        : { debit_account_id: debitAccount, credit_account_id: fxAccount, amount: -diff, amount_foreign: 0, description: "Exchange rate difference", contact_id: p.contact_id },
     );
   }
 
@@ -367,7 +375,7 @@ export async function payBill(
   },
 ) {
   const bill = record as unknown as BillRow;
-  const id = await schedulePayment(ctx, record, { execution_date: input.date, amount: input.amount ?? bill.amount_open, bank_account_id: input.bank_account_id });
+  const id = await schedulePayment(ctx, record, { execution_date: input.date, amount: input.amount ?? bill.amount_open, bank_account_id: input.bank_account_id }, { executed: true });
   const payment = await ctx.db.first<Row>("SELECT * FROM outgoing_payments WHERE id = ?", id);
   await markOutgoingPaid(ctx, payment!, input.date, {
     amount_base: input.amount_base,

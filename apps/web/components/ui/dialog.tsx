@@ -1,5 +1,8 @@
+"use client"
+
 import * as React from "react"
 import { cn } from "cn"
+import { useT } from "@batzio/i18n/react"
 import {
   Dialog,
   DialogBackdrop,
@@ -40,6 +43,7 @@ function DialogContent({
   children?: React.ReactNode
   showCloseButton?: boolean
 }) {
+  const t = useT()
   return (
     <>
       <DialogOverlay />
@@ -62,7 +66,7 @@ function DialogContent({
             }
           >
             <XIcon />
-            <span className="sr-only">Close</span>
+            <span className="sr-only">{t("Close")}</span>
           </DialogClose>
         )}
       </DialogContentPrimitive>

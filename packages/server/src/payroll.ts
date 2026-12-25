@@ -50,6 +50,7 @@ export interface PayslipOptions {
   ytdAlvBaseBefore?: number;
   employedMonthsInYear?: number;
   year?: number;
+  month?: number;
   ktgEmployerDefault?: number | null;
 }
 
@@ -177,6 +178,7 @@ export function payslipValues(employee: EmployeeRow, gross: number, opts?: Paysl
       weeklyHours: employee.weekly_hours ?? null,
       birthday: employee.birthday ?? null,
       payYear: opts?.year,
+      payMonth: opts?.month,
     },
     rates,
   );
@@ -231,6 +233,7 @@ export async function runPayroll(ctx: Ctx, year: number, month: number): Promise
       rates,
       ktgEmployerDefault,
       year,
+      month,
       ...ytd,
     });
     await ctx.db.run(
@@ -263,6 +266,7 @@ export async function preparePayslip(ctx: Ctx, data: Row, existing: Row | null):
       rates,
       ktgEmployerDefault,
       year,
+      month,
       ...ytd,
     }),
   };
@@ -366,13 +370,22 @@ export async function finalizePayslip(ctx: Ctx, record: Row): Promise<void> {
     type: "payroll",
     sourceType: "payslip",
     sourceId: slip.id,
-    lines: lines.filter((l) => l.amount > 0),
+    // A negative amount (e.g. deductions above the pay of the month) is booked the other way round.
+    lines: lines
+      .filter((l) => l.amount !== 0)
+      .map((l) => (l.amount < 0 ? { ...l, debit_account_id: l.credit_account_id, credit_account_id: l.debit_account_id, amount: -l.amount } : l)),
   });
   await patchColumns(ctx, { table: "payslips" }, slip.id, { status: "final", journal_entry_id: entryId });
 }
 
 export async function revertPayslip(ctx: Ctx, record: Row): Promise<void> {
   const slip = record as unknown as PayslipRow;
+  const payment = await ctx.db.first<{ status: string }>(
+    "SELECT status FROM outgoing_payments WHERE payslip_id = ? AND status IN ('exported', 'paid') LIMIT 1",
+    slip.id,
+  );
+  if (payment) throw new AppError("conflict", "The salary payment was already exported or paid. Cancel that payment first.");
+  await ctx.db.run("UPDATE outgoing_payments SET status = 'cancelled' WHERE payslip_id = ? AND status = 'open'", slip.id);
   if (slip.journal_entry_id) await reverseEntry(ctx, slip.journal_entry_id, monthEnd(slip.year, slip.month), "Payslip reverted");
   await patchColumns(ctx, { table: "payslips" }, slip.id, { status: "draft", journal_entry_id: null });
 }
@@ -396,10 +409,8 @@ export async function scheduleSalaryPayment(
   const executionDate = opts?.execution_date ?? monthEnd(slip.year, slip.month);
 
   const existing = await ctx.db.value<number>(
-    "SELECT id FROM outgoing_payments WHERE bill_id IS NULL AND message = ? AND iban = ? AND execution_date = ? AND status IN ('open', 'exported', 'paid')",
-    message,
-    employee.iban,
-    executionDate,
+    "SELECT id FROM outgoing_payments WHERE payslip_id = ? AND status IN ('open', 'exported', 'paid')",
+    slip.id,
   );
   if (existing) throw new AppError("conflict", "A salary payment is already scheduled for this payslip.");
 
@@ -410,8 +421,9 @@ export async function scheduleSalaryPayment(
   const currency = accounting.base_currency || "CHF";
 
   const res = await ctx.db.run(
-    `INSERT INTO outgoing_payments (bill_id, contact_id, execution_date, amount, currency_code, bank_account_id, recipient_name, iban, qr_reference, message, status, created_by, updated_by)
-     VALUES (NULL, NULL, ?, ?, ?, ?, ?, ?, NULL, ?, 'open', ?, ?)`,
+    `INSERT INTO outgoing_payments (bill_id, payslip_id, contact_id, execution_date, amount, currency_code, bank_account_id, recipient_name, iban, qr_reference, message, status, created_by, updated_by)
+     VALUES (NULL, ?, NULL, ?, ?, ?, ?, ?, ?, NULL, ?, 'open', ?, ?)`,
+    slip.id,
     executionDate,
     slip.net,
     currency,

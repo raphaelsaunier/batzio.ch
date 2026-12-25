@@ -88,8 +88,8 @@ export default async function RecordPage({ params }: { params: Promise<Params> }
             resource={resource}
             recordId={id}
             actions={client.actions.filter((a) => actions.some((x) => x.name === a.name))}
-            canDelete={canWrite && !res.readOnly && !res.noDelete}
-            deleteLabel={res.softDelete ? t("Archive") : t("Delete")}
+            canDelete={canWrite && !res.readOnly && !res.noDelete && !record.archived_at}
+            archives={!!res.softDelete}
             pdfHref={PDF_RESOURCES.has(resource) ? `/api/v1/${resource}/${id}/pdf?tenant=${tenant}` : undefined}
             context={apiRecord}
           />

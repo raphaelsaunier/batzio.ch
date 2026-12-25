@@ -122,6 +122,7 @@ export const ACCOUNTS: AccountSeed[] = [
   { number: "3801", type: "revenue", system: true, names: ["Gewährte Skonti", "Escomptes accordés", "Sconti concessi", "Cash discounts granted"] },
   { number: "3805", type: "revenue", names: ["Verluste aus Forderungen", "Pertes sur créances", "Perdite su crediti", "Bad debt losses"] },
   { number: "3806", type: "revenue", system: true, names: ["Kursdifferenzen", "Différences de change", "Differenze di cambio", "Exchange differences"] },
+  { number: "3809", type: "revenue", names: ["MWST Saldosteuersatz", "TVA taux de la dette fiscale nette", "IVA aliquota saldo", "Net tax rate VAT difference"] },
   { number: "3900", type: "revenue", names: ["Bestandesänderungen", "Variation des stocks", "Variazione delle scorte", "Change in inventories"] },
   { number: "4000", type: "expense", names: ["Materialaufwand", "Charges de matériel", "Costi del materiale", "Cost of materials"] },
   { number: "4200", type: "expense", names: ["Handelswarenaufwand", "Achats de marchandises", "Costi delle merci", "Cost of merchandise"] },

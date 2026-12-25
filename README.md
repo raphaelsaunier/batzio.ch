@@ -59,7 +59,9 @@ Open source under the [GNU AGPL v3.0](LICENSE) · Hosted demo at [www.batzio.ch]
 | **Purchasing, accounting & VAT** | Supplier bills, purchase orders, expenses; Swiss KMU chart of accounts in 4 languages, automatic & compound entries, reversals, journal, ledgers, trial balance, staged income statement (gross profit I/II, EBITDA, EBIT, EBT), balance sheet, year-end closing, period locks, ESTV VAT return |
 | **Banking, projects & payroll** | ISO 20022 `camt.052/053/054` & CSV import with auto-matching, `pain.001.001.09` export; projects, budgets, time tracking, one-click invoicing, inventory/stock; Swiss payroll (AHV/IV/EO, ALV, BVG, NBU, KTG, withholding tax, payslip PDFs, annual summary) |
 | **Platform, offline & audit** | Multi-company roles, scoped API keys, SHA-256 hash-chained audit log with readable diffs, provenance & undo, duplicate detection, `Idempotency-Key` support, 10–30 ms local-first web lists, and full **on-device offline mode** on Apple, Android & Windows |
-| **Integrations & migration** | REST API, generated **OpenAPI 3.1** (`/docs/api`), **MCP** server (`/api/mcp`), **Compatibility API** (`/api/compat`, 310 documented 2.0/3.0/4.0 operations), XLSX exports, and one-click *Settings → Move in* importer |
+| **Integrations & migration** | REST API, generated **OpenAPI 3.1** (`/docs/api`), **MCP** server (`/api/mcp`), **Compatibility API** (`/api/compat`, 310 documented 2.0/3.0/4.0 operations), XLSX exports |
+| **Moving in** | *Settings → Move in* takes over a whole company from another program: with an API token (read-only, `GET` requests only) everything including contacts, documents, payments, receipts and the journal; or with journal files (CSV/XLSX, headings in four languages) from any program. The journal is copied row by row instead of being booked again, and every account of every year is then compared with the source. An old balance sheet or trial balance can be uploaded as a last check |
+| **Operator console** | `/admin` shows whoever runs the installation all companies with their usage (requests, assistant tokens, emails, storage, record counts), never their books; pause and reopen a company, with every step on record |
 
 ### How intake & automation work
 
@@ -141,6 +143,7 @@ pnpm dev
 Open [http://localhost:5173](http://localhost:5173), click **Start free**, and keep **Fill with demo data** checked to seed a complete Swiss demo company (a year of invoices, supplier bills, bookings, payroll, bank statements, and projects).
 
 * **Resetting local data:** Stop the server and delete `.cloudflare/state`.
+* **Operator console:** `pnpm operator add <email>` lets an existing account open `/admin` (`list` and `remove` work the same way). For a deployed installation add `--print` and run the SQL it shows on the control database.
 * **Headless API Worker:** Run `pnpm dev:api` to start `apps/api` on port `8788` (during local development, native apps can also talk directly to `apps/web` on port `5173`, which mounts the same `/api` routes).
 
 ### 4. Run the native apps

@@ -2,6 +2,7 @@ import { isRole, minRole, type Role } from "@batzio/core/permissions";
 import { hashPassword, randomToken, sha256Hex, uuid, verifyPassword } from "./auth/crypto";
 import type { DatabaseAllocation } from "./db/connections";
 import type { Db } from "./db/db";
+import { assertNotDemo, isDemoAccount } from "./demo";
 import { AppError } from "./errors";
 
 export interface UserRow {
@@ -86,7 +87,7 @@ export async function getUser(db: Db, id: string): Promise<UserRow | null> {
 export async function createUser(db: Db, input: { email: string; name: string; password: string; locale?: string }) {
   const email = input.email.trim().toLowerCase();
   if (await findUserByEmail(db, email)) throw new AppError("conflict", "An account with this email already exists.");
-  if (input.password.length < 10) throw new AppError("validation", "Password must be at least 10 characters.");
+  checkPassword(input.password);
   const id = uuid();
   await db.run(
     "INSERT INTO users (id, email, name, password_hash, locale) VALUES (?, ?, ?, ?, ?)",
@@ -99,50 +100,132 @@ export async function createUser(db: Db, input: { email: string; name: string; p
   return (await getUser(db, id))!;
 }
 
-const MAX_ATTEMPTS = 8;
+/** Long enough to resist guessing, short enough that hashing stays cheap. */
+function checkPassword(password: string, field = "password") {
+  if (password.length < 10) throw new AppError("validation", "Password must be at least 10 characters.", { [field]: "At least 10 characters." });
+  if (password.length > 200) throw new AppError("validation", "Password must be at most 200 characters.", { [field]: "At most 200 characters." });
+}
+
 const WINDOW_MS = 15 * 60 * 1000;
 
-/** Verifies credentials with a simple fixed-window brute-force limiter. */
-export async function authenticate(db: Db, email: string, password: string, ip = "unknown"): Promise<UserRow> {
-  const key = `${email.trim().toLowerCase()}|${ip}`;
-  const attempt = await db.first<{ count: number; window_start: string }>(
-    "SELECT count, window_start FROM login_attempts WHERE key = ?",
+/**
+ * Counts an attempt and fails once `max` is exceeded in the window. The count goes up
+ * before the work is done, so requests sent at the same moment cannot slip through together.
+ */
+export async function hitLimit(db: Db, key: string, max: number, windowMs = WINDOW_MS): Promise<void> {
+  const cutoff = new Date(Date.now() - windowMs).toISOString();
+  const count = await db.value<number>(
+    `INSERT INTO login_attempts (key, count, window_start) VALUES (?, 1, ?)
+     ON CONFLICT(key) DO UPDATE SET
+       count = CASE WHEN window_start > ? THEN count + 1 ELSE 1 END,
+       window_start = CASE WHEN window_start > ? THEN window_start ELSE excluded.window_start END
+     RETURNING count`,
     key,
+    nowIso(),
+    cutoff,
+    cutoff,
   );
-  const inWindow = attempt && Date.now() - Date.parse(attempt.window_start) < WINDOW_MS;
-  if (inWindow && attempt!.count >= MAX_ATTEMPTS) {
-    throw new AppError("rate_limited", "Too many attempts. Try again in 15 minutes.");
-  }
+  if ((count ?? 0) > max) throw new AppError("rate_limited", "Too many attempts. Try again later.");
+}
 
-  const user = await findUserByEmail(db, email);
-  const ok = user ? await verifyPassword(password, user.password_hash) : false;
-  if (!ok || !user) {
-    await db.run(
-      `INSERT INTO login_attempts (key, count, window_start) VALUES (?, 1, ?)
-       ON CONFLICT(key) DO UPDATE SET
-         count = CASE WHEN ? THEN count + 1 ELSE 1 END,
-         window_start = CASE WHEN ? THEN window_start ELSE excluded.window_start END`,
-      key,
-      nowIso(),
-      inWindow ? 1 : 0,
-      inWindow ? 1 : 0,
-    );
-    throw new AppError("unauthorized", "Invalid email or password.");
-  }
+/** Checked when the address is unknown, so that an answer takes equally long either way. */
+const NO_USER_HASH = "pbkdf2-sha256$100000$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+
+/** Per address and place, per address (distributed guessing) and per place (one password, many addresses). */
+const LOGIN_LIMITS = { pair: 8, email: 50, ip: 100 };
+
+/** Verifies credentials; guessing is limited per address and per place. */
+export async function authenticate(db: Db, email: string, password: string, ip = "unknown"): Promise<UserRow> {
+  const address = email.trim().toLowerCase();
+  const pair = `${address}|${ip}`;
+  await hitLimit(db, `ip:${ip}`, LOGIN_LIMITS.ip);
+  await hitLimit(db, `email:${address}`, LOGIN_LIMITS.email);
+  await hitLimit(db, pair, LOGIN_LIMITS.pair);
+
+  const user = await findUserByEmail(db, address);
+  const ok = await verifyPassword(password.slice(0, 200), user?.password_hash ?? NO_USER_HASH);
+  if (!ok || !user) throw new AppError("unauthorized", "Invalid email or password.");
   await db.batch([
-    { sql: "DELETE FROM login_attempts WHERE key = ?", params: [key] },
+    { sql: "DELETE FROM login_attempts WHERE key IN (?, ?)", params: [pair, `email:${address}`] },
+    { sql: "UPDATE login_attempts SET count = max(count - 1, 0) WHERE key = ?", params: [`ip:${ip}`] },
     { sql: "UPDATE users SET last_login_at = ? WHERE id = ?", params: [nowIso(), user.id] },
+    // Expired sign-ins, codes and counters are cleared whenever someone signs in.
+    ...purgeExpired(),
   ]);
   return user;
 }
 
-export async function changePassword(db: Db, userId: string, current: string, next: string) {
+function purgeExpired() {
+  const now = nowIso();
+  const dayAgo = new Date(Date.now() - 86_400_000).toISOString();
+  return [
+    { sql: "DELETE FROM sessions WHERE expires_at < ?", params: [now] },
+    { sql: "DELETE FROM login_attempts WHERE window_start < ?", params: [dayAgo] },
+    { sql: "DELETE FROM oauth_codes WHERE expires_at < ?", params: [dayAgo] },
+    { sql: "DELETE FROM oauth_tokens WHERE expires_at < ?", params: [dayAgo] },
+    { sql: "DELETE FROM password_resets WHERE expires_at < ?", params: [dayAgo] },
+  ];
+}
+
+/** Changes the password and signs out every other device (`keepToken` is the current sign-in). */
+export async function changePassword(db: Db, userId: string, current: string, next: string, keepToken?: string | null) {
   const user = await getUser(db, userId);
-  if (!user || !(await verifyPassword(current, user.password_hash))) {
-    throw new AppError("validation", "Current password is incorrect.");
+  assertNotDemo(user?.email);
+  await hitLimit(db, `password:${userId}`, 10);
+  if (!user || !(await verifyPassword(current.slice(0, 200), user.password_hash))) {
+    throw new AppError("validation", "Current password is incorrect.", { current: "Current password is incorrect." });
   }
-  if (next.length < 10) throw new AppError("validation", "Password must be at least 10 characters.");
-  await db.run("UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?", await hashPassword(next), nowIso(), userId);
+  checkPassword(next, "next");
+  await setPassword(db, userId, next, keepToken);
+}
+
+async function setPassword(db: Db, userId: string, password: string, keepToken?: string | null) {
+  await db.batch([
+    { sql: "UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?", params: [await hashPassword(password), nowIso(), userId] },
+    { sql: "DELETE FROM sessions WHERE user_id = ? AND id != ?", params: [userId, keepToken ? await sha256Hex(keepToken) : ""] },
+    { sql: "DELETE FROM password_resets WHERE user_id = ?", params: [userId] },
+  ]);
+}
+
+export async function updateUserName(db: Db, userId: string, name: string): Promise<void> {
+  if (!name.trim()) throw new AppError("validation", "Please enter your name.", { name: "Required" });
+  await db.run("UPDATE users SET name = ?, updated_at = ? WHERE id = ?", name.trim().slice(0, 120), nowIso(), userId);
+}
+
+const RESET_MINUTES = 60;
+
+/** A one-time token to choose a new password; null when nobody has that address (the caller must not tell). */
+export async function requestPasswordReset(db: Db, email: string, ip = "unknown"): Promise<{ token: string; user: UserRow } | null> {
+  const address = email.trim().toLowerCase();
+  await hitLimit(db, `reset:${ip}`, 10, 60 * 60 * 1000);
+  const user = await findUserByEmail(db, address);
+  if (!user || isDemoAccount(user.email)) return null;
+  await hitLimit(db, `reset:${address}`, 3, 60 * 60 * 1000);
+  const token = randomToken(32);
+  await db.run(
+    "INSERT INTO password_resets (id, user_id, expires_at) VALUES (?, ?, ?)",
+    await sha256Hex(token),
+    user.id,
+    new Date(Date.now() + RESET_MINUTES * 60_000).toISOString(),
+  );
+  return { token, user };
+}
+
+/** Whether a reset link still works, so its page can say so before anyone types a password. */
+export async function resetLinkWorks(db: Db, token: string): Promise<boolean> {
+  return !!(await db.value("SELECT 1 FROM password_resets WHERE id = ? AND expires_at > ?", await sha256Hex(token), new Date().toISOString()));
+}
+
+/** Sets a new password from a reset link; every device is signed out and the link stops working. */
+export async function resetPassword(db: Db, token: string, password: string): Promise<UserRow> {
+  checkPassword(password);
+  const id = await sha256Hex(token);
+  const row = await db.first<{ user_id: string; expires_at: string }>("SELECT user_id, expires_at FROM password_resets WHERE id = ?", id);
+  if (!row || Date.parse(row.expires_at) < Date.now()) throw new AppError("validation", "This link has expired. Request a new one.");
+  const claimed = await db.run("DELETE FROM password_resets WHERE id = ?", id);
+  if (!claimed.changes) throw new AppError("validation", "This link has expired. Request a new one.");
+  await setPassword(db, row.user_id, password);
+  return (await getUser(db, row.user_id))!;
 }
 
 // ---------------------------------------------------------------- sessions
@@ -197,6 +280,11 @@ export async function listMemberships(db: Db, userId: string): Promise<Membershi
     userId,
   );
   return rows.map(({ role, ...tenant }) => ({ tenant, role: isRole(role) ? role : "viewer" }));
+}
+
+/** Companies the operator of this installation has paused; nobody can open them for now. */
+export async function listPausedCompanies(db: Db, userId: string): Promise<{ id: string; slug: string; name: string }[]> {
+  return db.all("SELECT t.id, t.slug, t.name FROM memberships m JOIN tenants t ON t.id = m.tenant_id WHERE m.user_id = ? AND t.status != 'active' ORDER BY t.name", userId);
 }
 
 export async function getMembership(db: Db, userId: string, slug: string): Promise<Membership | null> {
@@ -305,57 +393,77 @@ export async function removeMember(db: Db, tenantId: string, userId: string) {
   await db.batch([
     { sql: "DELETE FROM memberships WHERE tenant_id = ? AND user_id = ?", params: [tenantId, userId] },
     { sql: "UPDATE api_keys SET revoked_at = ? WHERE tenant_id = ? AND user_id = ? AND revoked_at IS NULL", params: [nowIso(), tenantId, userId] },
+    {
+      sql: "UPDATE oauth_tokens SET revoked_at = ? WHERE revoked_at IS NULL AND grant_id IN (SELECT id FROM oauth_grants WHERE tenant_id = ? AND user_id = ?)",
+      params: [nowIso(), tenantId, userId],
+    },
+    { sql: "UPDATE oauth_grants SET revoked_at = ? WHERE tenant_id = ? AND user_id = ? AND revoked_at IS NULL", params: [nowIso(), tenantId, userId] },
   ]);
 }
 
 /**
- * Adds an existing user directly, or creates an invitation token for a new one.
- * Returns the raw invitation token when one was created.
+ * Invites someone by email. The person joins by opening the link and signing in with that
+ * address, also when they already have an account: nobody is added without saying yes, and
+ * an account somebody else registered under the address gains nothing.
  */
-export async function inviteMember(
-  db: Db,
-  input: { tenantId: string; email: string; role: Role; invitedBy: string },
-): Promise<{ added: boolean; token?: string }> {
+export async function inviteMember(db: Db, input: { tenantId: string; email: string; role: Role; invitedBy: string }): Promise<{ token: string }> {
   const email = input.email.trim().toLowerCase();
-  const existing = await findUserByEmail(db, email);
-  if (existing) {
-    await db.run(
-      "INSERT INTO memberships (user_id, tenant_id, role) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET role = excluded.role",
-      existing.id,
-      input.tenantId,
-      input.role,
-    );
-    return { added: true };
-  }
-  const token = randomToken(24);
-  await db.run(
-    `INSERT INTO invitations (id, tenant_id, email, role, token_hash, invited_by, expires_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    uuid(),
+  const member = await db.value<number>(
+    "SELECT 1 FROM memberships JOIN users ON users.id = memberships.user_id WHERE memberships.tenant_id = ? AND users.email = ?",
     input.tenantId,
     email,
-    input.role,
-    await sha256Hex(token),
-    input.invitedBy,
-    new Date(Date.now() + 14 * 86_400_000).toISOString(),
   );
-  return { added: false, token };
+  if (member) throw new AppError("conflict", "{email} already belongs to this company.", { email: "Already a member" }, { email });
+  const token = randomToken(24);
+  await db.batch([
+    // A new invitation replaces an open one to the same address.
+    { sql: "DELETE FROM invitations WHERE tenant_id = ? AND email = ? AND accepted_at IS NULL", params: [input.tenantId, email] },
+    {
+      sql: `INSERT INTO invitations (id, tenant_id, email, role, token_hash, invited_by, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      params: [uuid(), input.tenantId, email, input.role, await sha256Hex(token), input.invitedBy, new Date(Date.now() + 14 * 86_400_000).toISOString()],
+    },
+  ]);
+  return { token };
 }
 
-export async function acceptInvitation(db: Db, token: string, userId: string): Promise<TenantRow | null> {
-  const inv = await db.first<{ id: string; tenant_id: string; role: string; expires_at: string; accepted_at: string | null }>(
+export interface InvitationInfo {
+  id: string;
+  email: string;
+  role: Role;
+  tenant: TenantRow;
+}
+
+/** The open invitation behind a link, or null when it expired, was used or was withdrawn. */
+export async function findInvitation(db: Db, token: string): Promise<InvitationInfo | null> {
+  if (!token) return null;
+  const inv = await db.first<{ id: string; tenant_id: string; email: string; role: string; expires_at: string; accepted_at: string | null }>(
     "SELECT * FROM invitations WHERE token_hash = ?",
     await sha256Hex(token),
   );
   if (!inv || inv.accepted_at || Date.parse(inv.expires_at) < Date.now()) return null;
+  const tenant = await getTenantById(db, inv.tenant_id);
+  if (!tenant || tenant.status !== "active") return null;
+  return { id: inv.id, email: inv.email, role: isRole(inv.role) ? inv.role : "viewer", tenant };
+}
+
+/** Joins the inviting company. The link only works for the address it was sent to. */
+export async function acceptInvitation(db: Db, token: string, user: Pick<UserRow, "id" | "email">): Promise<TenantRow | null> {
+  const inv = await findInvitation(db, token);
+  if (!inv) return null;
+  if (inv.email.toLowerCase() !== user.email.toLowerCase()) {
+    throw new AppError("forbidden", "This invitation is for {email}. Sign in with that address to accept it.", undefined, { email: inv.email });
+  }
   await db.batch([
-    {
-      sql: "INSERT INTO memberships (user_id, tenant_id, role) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
-      params: [userId, inv.tenant_id, inv.role],
-    },
+    { sql: "INSERT INTO memberships (user_id, tenant_id, role) VALUES (?, ?, ?) ON CONFLICT DO NOTHING", params: [user.id, inv.tenant.id, inv.role] },
     { sql: "UPDATE invitations SET accepted_at = ? WHERE id = ?", params: [nowIso(), inv.id] },
   ]);
-  return getTenantById(db, inv.tenant_id);
+  return inv.tenant;
+}
+
+export async function withdrawInvitation(db: Db, tenantId: string, id: string): Promise<{ email: string } | null> {
+  const inv = await db.first<{ email: string }>("SELECT email FROM invitations WHERE id = ? AND tenant_id = ? AND accepted_at IS NULL", id, tenantId);
+  if (inv) await db.run("DELETE FROM invitations WHERE id = ?", id);
+  return inv;
 }
 
 export async function listInvitations(db: Db, tenantId: string) {

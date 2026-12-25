@@ -43,7 +43,7 @@ export function GET(request: Request): Response {
         metaData: { title: "Batzio API reference" },
       });
     </script>
-    <script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.73.1"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.73.1/dist/browser/standalone.js" integrity="sha256-YsNKDdo4lFhkAR669uf6eBKjMkKRINGJIrNNAcT3zMg=" crossorigin="anonymous"></script>
   </body>
 </html>`;
   return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8" } });

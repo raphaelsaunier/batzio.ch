@@ -18,6 +18,7 @@
     "test:watch": "vitest",
     "gen": "pnpm --filter @batzio/tokens gen && pnpm --filter @batzio/i18n gen && pnpm --filter @batzio/local build",
     "db:slots": "node packages/server/scripts/db-slots.mjs",
+    "operator": "node packages/server/scripts/operator.mjs",
     "check:gen": "pnpm --filter @batzio/tokens check && pnpm --filter @batzio/i18n check && pnpm --filter @batzio/local check",
     "brand": "pnpm --filter @batzio/tokens brand",
     "apple": "cd apps/apple && xcodegen generate && open Batzio.xcodeproj",

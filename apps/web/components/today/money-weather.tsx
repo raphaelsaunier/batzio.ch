@@ -56,7 +56,7 @@ export function MoneyWeather({ weather, className }: { weather: Weather; classNa
                 ) : null
               }
             />
-            <Area type="monotone" dataKey="balance" stroke="var(--chart-1)" strokeWidth={2} fill="url(#weather-fill)" />
+            <Area type="monotone" dataKey="balance" stroke="var(--chart-1)" strokeWidth={2} fill="url(#weather-fill)" isAnimationActive={false} />
           </AreaChart>
         </ResponsiveContainer>
       </div>

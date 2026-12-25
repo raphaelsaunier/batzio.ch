@@ -894,6 +894,24 @@ ALTER TABLE employees ADD COLUMN bvg_employer_rate REAL;
 ALTER TABLE employees ADD COLUMN ktg_employer_rate REAL;
 ALTER TABLE employees ADD COLUMN weekly_hours REAL;
 
+-- Earlier versions could hand out a number twice. The first entry keeps it, later ones
+-- become "2026-00002/2", and the audit log says so.
+CREATE INDEX journal_entries_ref_lookup ON journal_entries(ref_nr);
+CREATE TABLE _renumbered AS
+SELECT j.id AS id, j.ref_nr AS old_nr,
+       j.ref_nr || '/' || (SELECT COUNT(*) FROM journal_entries o WHERE o.ref_nr = j.ref_nr AND o.id <= j.id) AS new_nr
+FROM journal_entries j
+WHERE EXISTS (SELECT 1 FROM journal_entries o WHERE o.ref_nr = j.ref_nr AND o.id < j.id);
+UPDATE journal_entries SET ref_nr = (SELECT new_nr FROM _renumbered r WHERE r.id = journal_entries.id)
+WHERE id IN (SELECT id FROM _renumbered);
+INSERT INTO audit_log (actor_type, actor_name, source, action, resource, resource_id, summary, changes, hash_version)
+SELECT 'system', 'Batzio', 'system', 'update', 'journal_entries', CAST(id AS TEXT),
+       'Number ' || old_nr || ' was used twice, now ' || new_nr,
+       json_object('ref_nr', json_object('from', old_nr, 'to', new_nr)), 2
+FROM _renumbered;
+DROP TABLE _renumbered;
+DROP INDEX journal_entries_ref_lookup;
+
 -- Prevent duplicate journal reference numbers.
 CREATE UNIQUE INDEX journal_entries_ref_nr ON journal_entries(ref_nr) WHERE ref_nr IS NOT NULL;
 
@@ -904,6 +922,103 @@ FROM sequences
 WHERE reset = 'yearly';
 
 UPDATE documents SET was_issued = 1 WHERE status != 'draft' OR issued_at IS NOT NULL;
+`,
+  },
+  {
+    id: 6,
+    name: "ledger_exactness",
+    sql: `
+-- Write-offs are no consideration received (VAT on the cash basis).
+ALTER TABLE document_payments ADD COLUMN is_write_off INTEGER NOT NULL DEFAULT 0;
+UPDATE document_payments SET is_write_off = 1 WHERE title = 'Write-off' AND bank_account_id IS NULL AND payment_type_id IS NULL;
+
+-- Salary payments belong to a payslip (they were recognised by their message before).
+ALTER TABLE outgoing_payments ADD COLUMN payslip_id INTEGER REFERENCES payslips(id) ON DELETE SET NULL;
+UPDATE outgoing_payments SET payslip_id = (
+  SELECT p.id FROM payslips p JOIN employees e ON e.id = p.employee_id
+  WHERE outgoing_payments.message = printf('Salary %02d/%d – ', p.month, p.year) || trim(e.firstname || ' ' || e.lastname) LIMIT 1
+) WHERE bill_id IS NULL AND message LIKE 'Salary %';
+CREATE INDEX outgoing_payments_payslip ON outgoing_payments(payslip_id) WHERE payslip_id IS NOT NULL;
+
+-- FX revaluations are ordinary results of the year, not closing entries.
+UPDATE journal_entries SET type = 'fx_revaluation' WHERE type = 'closing' AND description LIKE 'Foreign currency revaluation %';
+-- Exchange differences carry no foreign amount.
+UPDATE postings SET amount_foreign = 0 WHERE amount_foreign IS NULL AND description = 'Exchange rate difference';
+
+-- ESTV form since 1 January 2024: acquisition tax is declared under 383.
+UPDATE taxes SET contra_vat_form_digit = '383' WHERE contra_vat_form_digit = '382' AND rate IN (8.1, 3.8, 2.6);
+
+-- Indexes for the questions asked on every screen. The one on postings answers
+-- balances and ledgers without reading the table itself.
+DROP INDEX postings_account;
+CREATE INDEX postings_account ON postings(account_id, date, entry_id, debit, credit);
+CREATE INDEX outgoing_payments_bill ON outgoing_payments(bill_id) WHERE bill_id IS NOT NULL;
+CREATE INDEX audit_log_unsealed ON audit_log(id) WHERE hash IS NULL;
+CREATE INDEX documents_date ON documents(kind, date);
+CREATE INDEX bills_date ON bills(date);
+CREATE INDEX bills_contact ON bills(contact_id);
+CREATE INDEX bank_transactions_date ON bank_transactions(booking_date);
+CREATE INDEX document_payments_date ON document_payments(date);
+
+-- Difference between VAT charged and VAT owed with the net tax rate method.
+INSERT INTO accounts (number, name, type, group_id, is_active, is_system)
+SELECT '3809', 'MWST Saldosteuersatz', 'revenue', (SELECT group_id FROM accounts WHERE number = '3800'), 1, 0
+WHERE EXISTS (SELECT 1 FROM accounts WHERE number = '3800') AND NOT EXISTS (SELECT 1 FROM accounts WHERE number = '3809');
+`,
+  },
+  {
+    id: 7,
+    name: "moving_in",
+    sql: `
+-- Another program's journal, row by row as it is booked there. Bookings are built from
+-- it, and the reports are checked against it.
+CREATE TABLE import_journal (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source_id TEXT NOT NULL UNIQUE,
+  run TEXT NOT NULL,
+  group_key TEXT NOT NULL,
+  ref_class TEXT,
+  ref_id TEXT,
+  ref_uuid TEXT,
+  ref_nr TEXT,
+  date TEXT NOT NULL,
+  debit_account_id INTEGER,
+  credit_account_id INTEGER,
+  cents INTEGER NOT NULL,
+  exact REAL NOT NULL,
+  currency_code TEXT NOT NULL DEFAULT 'CHF',
+  exchange_rate REAL NOT NULL DEFAULT 1,
+  foreign_cents INTEGER,
+  description TEXT,
+  tax_id INTEGER,
+  vat_cents INTEGER,
+  boundary TEXT
+);
+CREATE INDEX import_journal_group ON import_journal(group_key);
+CREATE INDEX import_journal_date ON import_journal(date);
+
+-- The bookings to build, in order, each a group of the rows above.
+CREATE TABLE import_groups (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  group_key TEXT NOT NULL UNIQUE,
+  date TEXT NOT NULL
+);
+
+-- What other records of the source say about a booking (VAT codes, receipt numbers, files).
+CREATE TABLE import_notes (
+  kind TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  data TEXT NOT NULL,
+  PRIMARY KEY (kind, source_id)
+);
+
+ALTER TABLE journal_entries ADD COLUMN import_key TEXT;
+ALTER TABLE journal_entries ADD COLUMN import_hash TEXT;
+CREATE UNIQUE INDEX journal_entries_import_key ON journal_entries(import_key) WHERE import_key IS NOT NULL;
+
+-- Net tax rates can change from year to year.
+ALTER TABLE calendar_years ADD COLUMN net_tax_rate_1 REAL;
+ALTER TABLE calendar_years ADD COLUMN net_tax_rate_2 REAL;
 `,
   },
 ];

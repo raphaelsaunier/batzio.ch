@@ -5,11 +5,10 @@ import { getResource } from "./resources/registry";
 import type { Row } from "./resources/types";
 import { SYSTEM_ACCOUNTS } from "@batzio/core/swiss/chart-of-accounts";
 import { createQrReference, createScorReference } from "@batzio/core/swiss/references";
-import { accountIdByNumber, assertPeriodOpen, exchangeRateFor, postEntry, reverseEntry, systemAccount, type EntryLineInput } from "./accounting";
+import { absorbRounding, accountIdByNumber, assertPeriodOpen, exchangeRateFor, postEntry, reverseEntry, systemAccount, type EntryLineInput } from "./accounting";
 import { audit } from "./audit";
 import { createRecord, getRecord, patchColumns } from "./crud";
 import type { Ctx } from "./ctx";
-import { placeholders } from "./db/db";
 import { AppError } from "./errors";
 import { t } from "./pdf/i18n";
 import { documentText, getSettings, type DocumentTexts } from "./settings";
@@ -162,8 +161,8 @@ async function enrichPositions(ctx: Ctx, kind: DocKind, positions: Row[], vatMod
   const itemIds = [...new Set(positions.map((p) => p.item_id).filter(Boolean) as number[])];
   const items = itemIds.length
     ? await ctx.db.all<Row>(
-        `SELECT items.*, units.name AS unit_label FROM items LEFT JOIN units ON units.id = items.unit_id WHERE items.id IN (${placeholders(itemIds.length)})`,
-        ...itemIds,
+        `SELECT items.*, units.name AS unit_label FROM items LEFT JOIN units ON units.id = items.unit_id WHERE items.id IN (SELECT value FROM json_each(?))`,
+        JSON.stringify(itemIds),
       )
     : [];
   const itemMap = new Map(items.map((i) => [i.id as number, i]));
@@ -362,7 +361,14 @@ async function documentLines(ctx: Ctx, doc: DocumentRow, receivables: number, re
       contact_id: doc.contact_id,
     });
   }
-  return lines;
+  const total = Math.round(calc.total * fx);
+  return fx === 1 ? lines : absorbRounding(lines, receivables, reversed ? -total : total);
+}
+
+/** Base-currency value of the next `amount` of a document: cumulated, so partial payments add up to the booked total. */
+function baseShare(doc: DocumentRow, amount: number): number {
+  const fx = doc.exchange_rate || 1;
+  return Math.round((doc.amount_paid + amount) * fx) - Math.round(doc.amount_paid * fx);
 }
 
 async function bookDocument(ctx: Ctx, doc: DocumentRow): Promise<number | null> {
@@ -387,8 +393,8 @@ async function bookDocument(ctx: Ctx, doc: DocumentRow): Promise<number | null> 
 
 async function applyStock(ctx: Ctx, doc: DocumentRow, direction: 1 | -1, reason: string, entryDate?: string) {
   const tracked = await ctx.db.all<{ id: number; purchase_price: number | null }>(
-    `SELECT id, purchase_price FROM items WHERE is_stock_tracked = 1 AND id IN (${placeholders(Math.max(1, doc.positions.length))})`,
-    ...(doc.positions.length ? doc.positions.map((p) => p.item_id ?? 0) : [0]),
+    `SELECT id, purchase_price FROM items WHERE is_stock_tracked = 1 AND id IN (SELECT value FROM json_each(?))`,
+    JSON.stringify(doc.positions.map((p) => p.item_id ?? 0)),
   );
   const itemMap = new Map(tracked.map((t) => [t.id, t]));
   const moveDate = entryDate ?? doc.date ?? today();
@@ -735,7 +741,7 @@ export async function recordPayment(ctx: Ctx, record: Row, input: PaymentInput):
     : null;
   const bankLedger = ledger ?? (await accountIdByNumber(ctx, SYSTEM_ACCOUNTS.bank));
   const docFx = doc.exchange_rate || 1;
-  const bookAmount = Math.round(input.amount * docFx);
+  const bookAmount = baseShare(doc, input.amount);
   const isRefund = doc.kind === "credit_note";
 
   let settledBase = bookAmount;
@@ -771,8 +777,8 @@ export async function recordPayment(ctx: Ctx, record: Row, input: PaymentInput):
       const gain = isRefund ? -diff : diff;
       lines.push(
         gain > 0
-          ? { debit_account_id: receivables, credit_account_id: fxAccount, amount: gain, description: "Exchange rate difference", contact_id: doc.contact_id }
-          : { debit_account_id: fxAccount, credit_account_id: receivables, amount: -gain, description: "Exchange rate difference", contact_id: doc.contact_id },
+          ? { debit_account_id: receivables, credit_account_id: fxAccount, amount: gain, amount_foreign: 0, description: "Exchange rate difference", contact_id: doc.contact_id }
+          : { debit_account_id: fxAccount, credit_account_id: receivables, amount: -gain, amount_foreign: 0, description: "Exchange rate difference", contact_id: doc.contact_id },
       );
     }
   }
@@ -843,7 +849,7 @@ export async function writeOff(ctx: Ctx, record: Row, date: string): Promise<Doc
     accountIdByNumber(ctx, "3805"),
   ]);
   const docFx = doc.exchange_rate || 1;
-  const baseAmount = Math.round(doc.amount_open * docFx);
+  const baseAmount = baseShare(doc, doc.amount_open);
   const lines = await prorateByVatBuckets(ctx, doc, baseAmount, loss, receivables, "Bad debt");
   const entryId = await postEntry(ctx, {
     date,
@@ -856,8 +862,8 @@ export async function writeOff(ctx: Ctx, record: Row, date: string): Promise<Doc
     lines,
   });
   await ctx.db.run(
-    `INSERT INTO document_payments (document_id, date, amount, amount_base, exchange_rate, title, journal_entry_id, created_by, updated_by)
-     VALUES (?, ?, ?, ?, ?, 'Write-off', ?, ?, ?)`,
+    `INSERT INTO document_payments (document_id, date, amount, amount_base, exchange_rate, title, is_write_off, journal_entry_id, created_by, updated_by)
+     VALUES (?, ?, ?, ?, ?, 'Write-off', 1, ?, ?, ?)`,
     doc.id,
     date,
     doc.amount_open,
@@ -900,8 +906,8 @@ export async function applyCreditNote(
   const offset = Math.min(cn.amount_open, inv.amount_open);
   const invFx = inv.exchange_rate || 1;
   const cnFx = cn.exchange_rate || 1;
-  const invBase = Math.round(offset * invFx);
-  const cnBase = Math.round(offset * cnFx);
+  const invBase = baseShare(inv, offset);
+  const cnBase = baseShare(cn, offset);
 
   // Both documents already hit 1100 Receivables; only book an FX difference if their rates differ.
   let entryId: number | null = null;
@@ -921,8 +927,8 @@ export async function applyCreditNote(
       exchangeRate: cnFx,
       lines: [
         diff > 0
-          ? { debit_account_id: receivables, credit_account_id: fxAccount, amount: diff, description: "Exchange rate difference", contact_id: cn.contact_id }
-          : { debit_account_id: fxAccount, credit_account_id: receivables, amount: -diff, description: "Exchange rate difference", contact_id: cn.contact_id },
+          ? { debit_account_id: receivables, credit_account_id: fxAccount, amount: diff, amount_foreign: 0, description: "Exchange rate difference", contact_id: cn.contact_id }
+          : { debit_account_id: fxAccount, credit_account_id: receivables, amount: -diff, amount_foreign: 0, description: "Exchange rate difference", contact_id: cn.contact_id },
       ],
     });
   }

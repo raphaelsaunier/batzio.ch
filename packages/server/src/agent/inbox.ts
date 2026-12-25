@@ -1,6 +1,6 @@
 import { msg, type Msg } from "@batzio/i18n";
 import { importStatements, parseCamt, parseCsv } from "../banking";
-import type { Ctx } from "../ctx";
+import { assertCan, type Ctx } from "../ctx";
 import { toAppError } from "../errors";
 import { formatDate } from "@batzio/core/format";
 import { fileFingerprint } from "../duplicates";
@@ -75,6 +75,7 @@ export async function createInboxItem(
 export async function updateInboxItem(ctx: Ctx, id: number, patch: Partial<Pick<InboxItem, "status" | "kind" | "summary" | "result" | "error" | "thread_id">>) {
   const keys = Object.keys(patch) as (keyof typeof patch)[];
   if (!keys.length) return;
+  assertCan(ctx, "files", "write");
   await ctx.db.run(
     `UPDATE inbox_items SET ${keys.map((k) => `${k} = ?`).join(", ")}, updated_at = ?, updated_by = ? WHERE id = ?`,
     ...keys.map((k) => patch[k] ?? null),
@@ -139,8 +140,17 @@ async function handleDeterministically(ctx: Ctx, file: FileRow, bytes: Uint8Arra
   return null;
 }
 
-/** Stores dropped files and handles each one as far as possible without the agent. */
-export async function dropFiles(ctx: Ctx, files: { name: string; type: string; bytes: ArrayBuffer }[], source: InboxSource = "upload"): Promise<DropOutcome[]> {
+/**
+ * Stores dropped files and handles each one as far as possible without the agent.
+ * `automatic: false` only stores them: mail from outside the team never touches the books by itself.
+ */
+export async function dropFiles(
+  ctx: Ctx,
+  files: { name: string; type: string; bytes: ArrayBuffer }[],
+  source: InboxSource = "upload",
+  opts: { automatic?: boolean } = {},
+): Promise<DropOutcome[]> {
+  assertCan(ctx, "files", "write");
   const out: DropOutcome[] = [];
   for (const f of files) {
     // The same receipt dropped again is recognised by its fingerprint and never booked twice.
@@ -157,7 +167,7 @@ export async function dropFiles(ctx: Ctx, files: { name: string; type: string; b
     const stored = await storeFile(ctx, f, { description: "Dropped on Batzio" });
     let outcome: Omit<DropOutcome, "file" | "inboxId"> | null = null;
     try {
-      outcome = await handleDeterministically(ctx, stored, new Uint8Array(f.bytes));
+      if (opts.automatic !== false) outcome = await handleDeterministically(ctx, stored, new Uint8Array(f.bytes));
     } catch (error) {
       outcome = { handled: false, kind: "unknown", message: msg("Couldn’t read {name}: {error}", { name: stored.name, error: toAppError(error).message }), records: [] };
     }

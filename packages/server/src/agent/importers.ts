@@ -5,7 +5,7 @@ import { getResource } from "../resources/registry";
 import { accountIdByNumber, postEntry, type EntryLineInput } from "../accounting";
 import { importStatements, type ParsedTransaction } from "../banking";
 import { createRecord } from "../crud";
-import type { Ctx } from "../ctx";
+import { assertCan, type Ctx } from "../ctx";
 import { toAppError } from "../errors";
 import { cell, cellText, looseDate, looseNumber, type Table, type TableKind } from "./tables";
 
@@ -27,6 +27,7 @@ export interface ImportResult {
 const result = (kind: TableKind): ImportResult => ({ kind, created: 0, skipped: 0, errors: [], records: [], summary: "" });
 
 async function importContacts(ctx: Ctx, table: Table, m: Record<string, number>, supplier: boolean): Promise<ImportResult> {
+  assertCan(ctx, "contacts", "write");
   const out = result("contacts");
   const res = getResource("contacts")!;
   const existing = (await ctx.db.all<{ id: number; name_1: string }>("SELECT id, name_1 FROM contacts WHERE archived_at IS NULL")).map((c) => c.name_1);
@@ -77,6 +78,7 @@ async function importContacts(ctx: Ctx, table: Table, m: Record<string, number>,
 }
 
 async function importItems(ctx: Ctx, table: Table, m: Record<string, number>): Promise<ImportResult> {
+  assertCan(ctx, "inventory", "write");
   const out = result("items");
   const res = getResource("items")!;
   const units = await ctx.db.all<{ id: number; name: string }>("SELECT id, name FROM units");
@@ -112,6 +114,7 @@ async function importItems(ctx: Ctx, table: Table, m: Record<string, number>): P
 
 /** Books an opening balance entry (against 9100) from an account/balance list. */
 export async function importOpeningBalances(ctx: Ctx, table: Table, m: Record<string, number>, date?: string | null): Promise<ImportResult> {
+  assertCan(ctx, "accounting", "write");
   const out = result("opening_balances");
   const accounts = await ctx.db.all<{ id: number; number: string; type: string }>("SELECT id, number, type FROM accounts");
   const opening = await accountIdByNumber(ctx, "9100");

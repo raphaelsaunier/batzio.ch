@@ -2,6 +2,7 @@ import { z } from "zod";
 import { operations, type Operation } from "../api/operations";
 import { toMajorUnits } from "../api/units";
 import { today } from "@batzio/core/format";
+import { normalizeIban } from "@batzio/core/swiss/iban";
 import { interpolate } from "@batzio/i18n";
 import { bestMatch, categorize } from "../quick/autopilot";
 import { getResource, listResources } from "../resources/registry";
@@ -10,7 +11,7 @@ import { accountIdByNumber } from "../accounting";
 import { setCompanyLogo } from "../admin";
 import { importStatements, parseCamt, parseCsv } from "../banking";
 import { audit } from "../audit";
-import { inviteMember } from "../control";
+import { inviteToCompany } from "../admin";
 import { createRecord, deleteRecord, getRecord, listParamsFrom, listRecords, refLabels, runAction, toApi, updateRecord } from "../crud";
 import { assertCan, canCtx, type Ctx } from "../ctx";
 import { AppError } from "../errors";
@@ -46,6 +47,17 @@ function resourceOrThrow(ctx: Ctx, name: string, level: "read" | "write" = "read
   if (!res) throw new AppError("not_found", "Unknown resource “{name}”. Call list_resource_types to see all resources.", undefined, { name: String(name) });
   assertCan(ctx, res.area, level);
   return res;
+}
+
+/**
+ * Where money goes is decided by a person: a forged invoice or email must not be
+ * able to talk Batzi into another account number. That covers changing any IBAN,
+ * and everything about the company's own bank accounts (printed on QR-bills).
+ */
+function redirectsMoney(input: Record<string, unknown>, isNew: boolean): boolean {
+  const data = (input.data ?? {}) as Record<string, unknown>;
+  if (input.resource === "bank_accounts") return true;
+  return !isNew && ("iban" in data || "qr_iban" in data);
 }
 
 function describeResource(res: ResourceDef) {
@@ -205,6 +217,7 @@ function opTool(op: Operation): AgentTool {
     description: op.mcp!.description,
     input: z.object(shape),
     readOnly: op.level === "read",
+    ...(op.mcp!.confirm ? { confirm: true } : {}),
     run: async (ctx, args) => {
       if (op.area) assertCan(ctx, op.area, op.level ?? "read");
       const query: Record<string, unknown> = {};
@@ -282,6 +295,7 @@ const TOOLS: AgentTool[] = [
     description:
       "Creates a record. Use list_resource_types with `resource` to see the fields. Documents take a `positions` array, bills and journal entries a `lines` array. Amounts are decimal CHF.",
     input: z.object({ resource: RESOURCE, data: z.record(z.string(), z.unknown()).describe("Field values") }),
+    confirm: (input) => redirectsMoney(input, true),
     run: async (ctx, { resource, data }) => {
       const res = resourceOrThrow(ctx, String(resource), "write");
       return toApi(res, await createRecord(ctx, res, data as Row));
@@ -292,6 +306,7 @@ const TOOLS: AgentTool[] = [
     title: "Update record",
     description: "Updates fields of a record. Nested arrays (positions/lines) replace the existing ones entirely.",
     input: z.object({ resource: RESOURCE, id: z.number().int(), data: z.record(z.string(), z.unknown()) }),
+    confirm: (input) => redirectsMoney(input, false),
     run: async (ctx, { resource, id, data }) => {
       const res = resourceOrThrow(ctx, String(resource), "write");
       return toApi(res, await updateRecord(ctx, res, Number(id), data as Row));
@@ -412,6 +427,12 @@ const TOOLS: AgentTool[] = [
       const input = raw as { supplier: z.infer<typeof SUPPLIER>; title?: string; vendor_invoice_number?: string; date?: string; due_date?: string; currency?: string; iban?: string; reference?: string; payment_message?: string; amounts_include_vat?: boolean; lines: { text: string; amount: number; vat_code?: string; account?: string }[]; file_id?: number; book?: boolean };
       const res = resourceOrThrow(ctx, "bills", "write");
       const supplier = await ensureSupplier(ctx, { ...input.supplier, iban: input.supplier.iban ?? input.iban });
+      // Accounts this supplier was paid to before; a new one on a familiar letterhead deserves a phone call.
+      const known = supplier.created
+        ? []
+        : (await ctx.db.all<{ iban: string }>("SELECT iban FROM contacts WHERE id = ?1 AND iban != '' UNION SELECT iban FROM bills WHERE contact_id = ?1 AND iban != '' AND status != 'draft'", supplier.id)).map((r) => normalizeIban(r.iban));
+      const payTo = normalizeIban(input.iban ?? input.supplier.iban);
+      const otherAccount = !!payTo && known.length > 0 && !known.includes(payTo);
       const lines = [];
       for (const l of input.lines) {
         const guess = await accountOrCategory(ctx, l.account, `${input.supplier.name ?? ""} ${l.text}`);
@@ -433,7 +454,11 @@ const TOOLS: AgentTool[] = [
       });
       if (input.file_id) await attachFile(ctx, input.file_id, "bills", Number(bill.id));
       if (input.book) await runAction(ctx, res, Number(bill.id), "book");
-      return { supplier_created: supplier.created, bill: toApi(res, await getRecord(ctx, res, Number(bill.id))) };
+      return {
+        supplier_created: supplier.created,
+        ...(otherAccount ? { warning: "The bill asks for payment to an IBAN never used for this supplier before. It can be genuine, but it is also how invoice fraud works. Tell the user and suggest calling the supplier on a known number before paying." } : {}),
+        bill: toApi(res, await getRecord(ctx, res, Number(bill.id))),
+      };
     },
   },
   {
@@ -715,16 +740,13 @@ const TOOLS: AgentTool[] = [
   {
     name: "invite_member",
     title: "Invite a team member",
-    description: "Gives someone access to this company. Roles: owner, admin, accountant (books & reports), member (day-to-day work), viewer (read only). Returns an invitation link when the person has no account yet.",
+    description: "Gives someone access to this company. Roles: owner, admin, accountant (books & reports), member (day-to-day work), viewer (read only). The person joins through the invitation link; pass it on unless it was mailed.",
     input: z.object({ email: z.string().email(), role: z.enum(["owner", "admin", "accountant", "member", "viewer"]) }),
     confirm: true,
     run: async (ctx, { email, role }) => {
-      assertCan(ctx, "settings", "write");
       if (!ctx.control) throw new AppError("internal", "Team management is not available here.");
-      if (role === "owner" && ctx.role !== "owner") throw new AppError("forbidden", "Only owners can add owners.");
-      const r = await inviteMember(ctx.control, { tenantId: ctx.tenant.id, email: String(email), role: role as Role, invitedBy: ctx.user?.id ?? ctx.actor.id ?? "agent" });
-      await audit(ctx, { action: "invite", resource: "members", summary: `Invited ${email} as ${role}` });
-      return r.added ? { added: true } : { invited: true, signup_path: `/signup?invite=${r.token}` };
+      const r = await inviteToCompany(ctx, String(email), String(role));
+      return { invited: true, mail_sent: r.sent, signup_path: `/signup?invite=${r.token}` };
     },
   },
 ];

@@ -1,5 +1,6 @@
 import { strFromU8, unzipSync } from "fflate";
 import { XMLParser } from "fast-xml-parser";
+import { AppError } from "../errors";
 import { normalize } from "../quick/autopilot";
 
 /**
@@ -18,8 +19,9 @@ export interface Table {
 
 export function parseCsv(text: string): Table {
   const clean = text.replace(/^﻿/, "");
-  const firstLine = clean.split(/\r?\n/, 1)[0] ?? "";
-  const counts = [";", ",", "\t"].map((d) => [d, firstLine.split(d).length] as const);
+  // Exports often start with a title, so the first lines decide together.
+  const head = clean.split(/\r?\n/, 12).join("\n");
+  const counts = [";", ",", "\t"].map((d) => [d, head.split(d).length] as const);
   const delimiter = counts.sort((a, b) => b[1] - a[1])[0][0];
   const rows: string[][] = [];
   let row: string[] = [];
@@ -70,9 +72,22 @@ const textOf = (node: unknown): string => {
   return "";
 };
 
+const MAX_UNPACKED = 80 * 1024 * 1024;
+
+/** Only the parts with data, and never more than a real workbook unpacks to (a small file can hide gigabytes). */
+function withinLimit() {
+  let total = 0;
+  return (file: { name: string; originalSize: number }) => {
+    if (!/\.(xml|rels)$/i.test(file.name)) return false;
+    total += file.originalSize;
+    if (total > MAX_UNPACKED) throw new AppError("validation", "This spreadsheet is too large to read.");
+    return true;
+  };
+}
+
 /** Reads every sheet of an .xlsx workbook into tables (first row = headers). */
 export function parseXlsx(bytes: Uint8Array): Table[] {
-  const files = unzipSync(bytes);
+  const files = unzipSync(bytes, { filter: withinLimit() });
   const parser = new XMLParser({
     ignoreAttributes: false,
     attributeNamePrefix: "@",
@@ -224,5 +239,14 @@ export function cellText(row: Cell[], mapping: Record<string, number>, field: st
 export function readTables(bytes: Uint8Array, name: string, mime?: string | null): Table[] {
   const lower = name.toLowerCase();
   if (lower.endsWith(".xlsx") || mime?.includes("spreadsheetml")) return parseXlsx(bytes);
-  return [parseCsv(new TextDecoder().decode(bytes))];
+  return [parseCsv(decodeText(bytes))];
+}
+
+/** Older programs still write Windows-1252 instead of UTF-8. */
+function decodeText(bytes: Uint8Array): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return new TextDecoder("windows-1252").decode(bytes);
+  }
 }

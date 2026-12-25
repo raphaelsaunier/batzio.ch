@@ -42,7 +42,8 @@ export interface Operation {
   rawBody?: { contentType: string; description: string };
   formats?: ("json" | "xlsx" | "pdf")[];
   binaryResponse?: { contentType: string; description: string };
-  mcp?: { name: string; description: string };
+  /** Offered to agents. `confirm`: Batzi needs an explicit yes from the user first. */
+  mcp?: { name: string; description: string; confirm?: boolean };
   /** Result already uses API units (e.g. records converted with toApi); skip report unit conversion. */
   rawUnits?: boolean;
   run(ctx: Ctx, input: OperationInput): Promise<unknown>;
@@ -299,7 +300,7 @@ export const operations: Operation[] = [
       payment_ids: z.array(z.number().int()).optional().describe("Limit to these outgoing payments"),
     }),
     binaryResponse: { contentType: "application/xml", description: "pain.001 credit transfer file" },
-    mcp: { name: "export_payment_file", description: "Creates a pain.001 XML payment file for all open outgoing payments of a bank account (marks them exported)." },
+    mcp: { confirm: true, name: "export_payment_file", description: "Creates a pain.001 XML payment file for all open outgoing payments of a bank account (marks them exported)." },
     run: async (ctx, { body, request }) => {
       const b = body as { bank_account_id: number; payment_ids?: number[] };
       const r = await exportPain001(ctx, b.bank_account_id, b.payment_ids);
@@ -446,7 +447,7 @@ export const operations: Operation[] = [
       const { getTenantById } = await import("../control");
       const tenant = await getTenantById(ctx.control, ctx.tenant.id);
       if (!tenant || typeof body !== "string" || !body.trim()) throw new AppError("validation", "Send the raw message as the request body.");
-      return ingestEmail(getEnv(), { raw: body, tenant, authenticated: true, trustedOverride: true });
+      return ingestEmail(getEnv(), { raw: body, tenant, as: ctx });
     },
   },
   {

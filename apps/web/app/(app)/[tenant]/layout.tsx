@@ -11,6 +11,7 @@ import { listMemberships } from "@batzio/server/control";
 import { getMode } from "@/lib/server/mode";
 import { getEnv } from "@batzio/server/env";
 import { getControl, getMembershipFor } from "@/lib/server/session";
+import { isOperator } from "@batzio/server/operator";
 import { LocalDataProvider, OfflineBadge } from "@/components/local/local-data";
 import { KeyboardShortcuts } from "@/components/local/keyboard";
 import { FAMILIES } from "@batzio/server/friendly";
@@ -47,6 +48,7 @@ export default async function TenantLayout({
         user={{ name: user.name, email: user.email }}
         mode={effectiveMode}
         canUseGoggles={canUseGoggles}
+        operator={isOperator(user)}
       />
       <SidebarInset className="min-w-0 bg-transparent">
         <ExperimentBanner />

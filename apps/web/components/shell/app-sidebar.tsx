@@ -1,12 +1,13 @@
 "use client";
 
-import { Building2, Check, ChevronsUpDown, FileCode2, Glasses, LogOut, Moon, Plus, Sparkles, Sun } from "lucide-react";
+import { Building2, Check, ChevronsUpDown, FileCode2, Gauge, Glasses, Languages, LogOut, Moon, Plus, Sparkles, Sun, UserRound } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { usePreference } from "@ui-sdk/react/preferences";
-import { useTransition } from "react";
+import { useEffect, useTransition } from "react";
 import { logoutAction } from "@/app/(auth)/actions";
 import { setModeAction } from "@/app/(app)/[tenant]/actions";
+import { setLocaleAction } from "@/app/i18n-actions";
 import { Batzi } from "@/components/fun/batzi";
 import { colorScheme } from "@/lib/color-scheme";
 import { Icon } from "@/components/icon";
@@ -18,7 +19,12 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -37,7 +43,8 @@ import {
 import { Switch } from "@/components/ui/switch";
 import type { UiMode } from "@batzio/server/friendly";
 import type { NavItem, NavSection } from "@batzio/server/navigation";
-import { useT } from "@batzio/i18n/react";
+import { LOCALE_NAMES, LOCALES, type Locale } from "@batzio/i18n";
+import { useLocale, useT } from "@batzio/i18n/react";
 
 export interface SidebarCompany {
   slug: string;
@@ -65,6 +72,7 @@ export function AppSidebar({
   user,
   mode,
   canUseGoggles,
+  operator,
 }: {
   sections: NavSection[];
   company: SidebarCompany;
@@ -72,12 +80,17 @@ export function AppSidebar({
   user: { name: string; email: string };
   mode: UiMode;
   canUseGoggles: boolean;
+  /** Runs this installation: may open the operator console. */
+  operator: boolean;
 }) {
   const t = useT();
   const pathname = usePathname();
   const router = useRouter();
   const { resolved: resolvedTheme } = usePreference(colorScheme);
-  const { state } = useSidebar();
+  const locale = useLocale();
+  const { state, setOpenMobile } = useSidebar();
+  // On phones the menu covers the page: it has done its job once the page changed.
+  useEffect(() => setOpenMobile(false), [pathname, setOpenMobile]);
   const [pending, start] = useTransition();
   const base = `/${company.slug}`;
   const isActive = (item: NavItem) => {
@@ -97,10 +110,10 @@ export function AppSidebar({
           <SidebarMenuItem>
             <DropdownMenu>
               <DropdownMenuTrigger render={<SidebarMenuButton size="lg" className="rounded-xl data-open:bg-sidebar-accent" />}>
-                <Batzi mood="happy" className="size-9 animate-float" />
+                <Batzi mood="happy" className="size-9! animate-float" />
                 <div className="grid flex-1 text-left leading-tight">
                   <span className="truncate font-display text-[0.95rem] font-semibold text-sidebar-accent-foreground">{company.name}</span>
-                  <span className="truncate text-xs text-sidebar-foreground/70">{t(company.role)}</span>
+                  <span className="truncate text-xs text-sidebar-foreground/85">{t(company.role)}</span>
                 </div>
                 <ChevronsUpDown className="ml-auto size-4 opacity-50" />
               </DropdownMenuTrigger>
@@ -142,7 +155,7 @@ export function AppSidebar({
         {sections.map((section) => (
           <SidebarGroup key={section.id} className="py-1">
             {section.label && (
-              <SidebarGroupLabel className="text-[0.7rem] font-semibold tracking-wide text-sidebar-foreground/55">{t(section.label)}</SidebarGroupLabel>
+              <SidebarGroupLabel className="text-[0.7rem] font-semibold tracking-wide text-sidebar-foreground/80">{t(section.label)}</SidebarGroupLabel>
             )}
             <SidebarMenu className="gap-0.5">
               {section.items.map((item) => (
@@ -168,7 +181,7 @@ export function AppSidebar({
             <Glasses className="size-4 shrink-0" />
             <span className="flex-1 leading-tight">
               <span className="block font-semibold text-sidebar-accent-foreground">{t("Accountant goggles")}</span>
-              <span className="opacity-75">{mode === "accountant" ? t("Ledger, VAT codes & jargon on") : t("Show the ledger & jargon")}</span>
+              <span className="opacity-85">{mode === "accountant" ? t("Ledger, VAT codes & jargon on") : t("Show the ledger & jargon")}</span>
             </span>
             <Switch
               checked={mode === "accountant"}
@@ -191,11 +204,42 @@ export function AppSidebar({
                 </Avatar>
                 <div className="grid flex-1 text-left text-sm leading-tight">
                   <span className="truncate font-medium text-sidebar-accent-foreground">{user.name}</span>
-                  <span className="truncate text-xs text-sidebar-foreground/70">{user.email}</span>
+                  <span className="truncate text-xs text-sidebar-foreground/85">{user.email}</span>
                 </div>
                 <ChevronsUpDown className="ml-auto size-4 opacity-50" />
               </DropdownMenuTrigger>
               <DropdownMenuContent className="w-60 rounded-xl" side="top" align="start">
+                <DropdownMenuItem render={<Link href="/account" />}>
+                  <UserRound /> {t("Your account")}
+                </DropdownMenuItem>
+                {operator && (
+                  <DropdownMenuItem render={<Link href="/admin" />}>
+                    <Gauge /> {t("Operator console")}
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger>
+                    <Languages /> {t("Language")}
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent>
+                    <DropdownMenuRadioGroup
+                      value={locale}
+                      onValueChange={(l) =>
+                        start(async () => {
+                          await setLocaleAction(l as Locale);
+                          router.refresh();
+                        })
+                      }
+                    >
+                      {LOCALES.map((l) => (
+                        <DropdownMenuRadioItem key={l} value={l}>
+                          {LOCALE_NAMES[l]}
+                        </DropdownMenuRadioItem>
+                      ))}
+                    </DropdownMenuRadioGroup>
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
                 <DropdownMenuItem onSelect={() => colorScheme.set(resolvedTheme === "dark" ? "light" : "dark")}>
                   {resolvedTheme === "dark" ? <Sun /> : <Moon />} {resolvedTheme === "dark" ? t("Daylight, please") : t("Night mode")}
                 </DropdownMenuItem>

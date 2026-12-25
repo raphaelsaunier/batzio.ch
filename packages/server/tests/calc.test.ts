@@ -1,13 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { calculateDocument } from "@batzio/core/calc/documents";
 import { calculatePayslip } from "@batzio/core/calc/payroll";
-import { toCents } from "@batzio/core/money";
+import { parseDecimal, toCents } from "@batzio/core/money";
 
 describe("money", () => {
   it("rounds half away from zero", () => {
     expect(toCents(1.005)).toBe(101);
     expect(toCents("1’234.50")).toBe(123450);
     expect(toCents(-2.675)).toBe(-268);
+  });
+
+  it("reads numbers the way people type them", () => {
+    for (const s of ["1234.5", "1'234.50", "1’234,50", "1.234,50", "1,234.50", " 1 234.50 "]) expect(parseDecimal(s)).toBe(1234.5);
+    expect(parseDecimal("1'234'567.05")).toBe(1234567.05);
+    expect(parseDecimal("1.234.567,05")).toBe(1234567.05);
+    expect(parseDecimal("−12,5")).toBe(-12.5);
+    expect(parseDecimal(".5")).toBe(0.5);
+    expect(parseDecimal(0)).toBe(0);
+    for (const s of ["", null, undefined, "abc", "12 CHF", "1.2.3", "--1", NaN]) expect(parseDecimal(s)).toBeNull();
   });
 });
 

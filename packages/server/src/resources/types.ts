@@ -153,6 +153,8 @@ export interface ResourceDef {
   nav?: { group: NavGroup; order: number } | false;
   /** Fixed column values (where-clause and insert defaults), e.g. `{ kind: "invoice" }`. */
   scope?: Record<string, string | number>;
+  /** An extra condition on what this person may see (trusted SQL, no parameters). */
+  visible?: (ctx: Ctx) => string | null;
   fields: FieldDef[];
   children?: ChildDef[];
   /** SQL expression used as human-readable label. */

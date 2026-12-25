@@ -1,5 +1,6 @@
 import { apiContext } from "../api/context";
-import type { Ctx } from "../ctx";
+import type { Area } from "@batzio/core/permissions";
+import { assertCan, type Ctx } from "../ctx";
 import { AppError, toAppError } from "../errors";
 import { contactRoutes } from "./v2-contacts";
 import { documentRoutesAll } from "./v2-documents";
@@ -76,6 +77,34 @@ const json = (status: number, body: unknown) =>
 /** A read-only key may still search (POST …/search). */
 const isRead = (method: string, path: string) => method === "GET" || method === "HEAD" || /\/search$/.test(path);
 
+/**
+ * What a write needs, by the first segments of its path. Checked here for every
+ * route, so that a handler that reads a record before changing it cannot forget.
+ */
+const WRITE_AREAS: [prefix: RegExp, area: Area][] = [
+  [/^\/2\.0\/(kb_\w+|\{kb_document_type\})/, "sales"],
+  [/^\/2\.0\/(contact|contact_\w+|salutation|title)(\/|$)/, "contacts"],
+  [/^\/2\.0\/country(\/|$)/, "contacts"],
+  [/^\/2\.0\/(article|unit)(\/|$)/, "inventory"],
+  [/^\/2\.0\/(note|task|client_service|pr_project|timesheet)(\/|$)/, "projects"],
+  [/^\/3\.0\/projects\//, "projects"],
+  [/^\/3\.0\/(accounting|currencies|taxes)(\/|$)/, "accounting"],
+  [/^\/3\.0\/fictional_users(\/|$)/, "settings"],
+  [/^\/3\.0\/files(\/|$)/, "files"],
+  [/^\/3\.0\/purchase_orders(\/|$)/, "purchases"],
+  [/^\/4\.0\/(banking|purchase\/outgoing-payments)(\/|$)/, "banking"],
+  [/^\/4\.0\/(purchase|expenses)(\/|$)/, "purchases"],
+  [/^\/4\.0\/payroll(\/|$)/, "payroll"],
+];
+
+/** The area a route writes to; null for routes that only read. */
+export function writeArea(route: Pick<Route, "method" | "path">): Area | null {
+  if (isRead(route.method, route.path)) return null;
+  const area = WRITE_AREAS.find(([re]) => re.test(route.path))?.[1];
+  if (!area) throw new Error(`No write area for ${route.method} ${route.path}`);
+  return area;
+}
+
 async function readBody(request: Request): Promise<unknown> {
   if (request.method === "GET" || request.method === "HEAD" || request.method === "DELETE") return null;
   const type = request.headers.get("content-type") ?? "";
@@ -104,6 +133,8 @@ export async function dispatchCompat(context: () => Promise<Ctx>, request: Reque
   try {
     const ctx = await context();
     if (ctx.scope === "read" && !isRead(method, path)) throw new AppError("forbidden", "This API key is read-only.");
+    const area = writeArea(found.route);
+    if (area) assertCan(ctx, area, "write");
     const query = new URL(request.url).searchParams;
     const body = await readBody(request);
     const result = await found.route.handler({ ctx, request, params: found.params, query, body });

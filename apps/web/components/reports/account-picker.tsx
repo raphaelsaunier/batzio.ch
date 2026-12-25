@@ -10,17 +10,19 @@ export function AccountPicker({ tenant, accountId, label }: { tenant: string; ac
   const pathname = usePathname();
   const params = useSearchParams();
   return (
-    <div className="w-80">
+    <div className="w-full sm:w-80 print:hidden">
       <RefSelect
         tenant={tenant}
         resource="accounts"
         value={accountId}
         label={label}
+        name={t("Account")}
         placeholder={t("Choose an account…")}
         onChange={(id) => {
           const next = new URLSearchParams(params.toString());
           if (id) next.set("account", String(id));
           else next.delete("account");
+          next.delete("page");
           router.replace(`${pathname}?${next.toString()}`);
         }}
       />

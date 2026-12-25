@@ -24,7 +24,8 @@ import {
   type UserRow,
 } from "../control";
 import { availableActions, findRecord, listParamsFrom, listRecords, recordTitle, refLabels, resolveDefault, sumColumns, toApi } from "../crud";
-import { canCtx, withProvenance, type Ctx } from "../ctx";
+import { assertCan, canCtx, withProvenance, type Ctx } from "../ctx";
+import { assertNotDemo } from "../demo";
 import { contactSnapshot, newDocumentDefaults } from "../document-defaults";
 import { ensureInboxToken, inboxAddress } from "../email/inbound";
 import { getEnv } from "../env";
@@ -39,7 +40,7 @@ import { toClientResource } from "../resources/client";
 import { getResource, listResources } from "../resources/registry";
 import type { ResourceDef, Row } from "../resources/types";
 import { roundingStep } from "../sales";
-import { createCompany } from "../tenants";
+import { createCompany, signUp } from "../tenants";
 import { buildXlsx, XLSX_MIME } from "../xlsx";
 import { requestLocale } from "./locale";
 import type { Operation } from "./operations";
@@ -159,7 +160,7 @@ export const accountOperations: AccountOperation[] = [
     body: z.object({ email: z.string().email(), password: z.string().min(1), invite: z.string().optional() }),
     run: async ({ request, body, control }) => {
       const user = await authenticate(control, String(body.email), String(body.password), meta(request).ip ?? "unknown");
-      if (body.invite) await acceptInvitation(control, String(body.invite), user.id);
+      if (body.invite) await acceptInvitation(control, String(body.invite), user);
       return issueSession(control, user, request);
     },
   },
@@ -179,18 +180,15 @@ export const accountOperations: AccountOperation[] = [
       invite: z.string().optional(),
     }),
     run: async ({ request, body, control }) => {
-      const locale = requestLocale(request, body.locale);
-      const user = await createUser(control, { email: String(body.email), name: String(body.name), password: String(body.password), locale });
-      const invited = body.invite ? await acceptInvitation(control, String(body.invite), user.id) : null;
-      if (!invited) {
-        if (!body.company) throw new AppError("validation", "Please enter your company name.", { company: "Required" });
-        await createCompany(getEnv(), control, user, {
-          name: String(body.company),
-          slug: slugify(String(body.company)),
-          language: (LANGS.includes(body.language as Lang) ? body.language : "de") as Lang,
-          demo: !!body.demo,
-        });
-      }
+      const { user } = await signUp(getEnv(), control, {
+        name: String(body.name),
+        email: String(body.email),
+        password: String(body.password),
+        locale: requestLocale(request, body.locale),
+        invite: body.invite ? String(body.invite) : null,
+        ip: meta(request).ip,
+        company: body.company ? { name: String(body.company), language: (LANGS.includes(body.language as Lang) ? body.language : "de") as Lang, demo: !!body.demo } : null,
+      });
       return issueSession(control, user, request);
     },
   },
@@ -220,11 +218,11 @@ export const accountOperations: AccountOperation[] = [
     summary: "Change name, language or password",
     auth: "user",
     body: z.object({ name: z.string().trim().min(1).optional(), locale: z.enum(["en", "de", "fr", "it"]).optional(), password: z.object({ current: z.string(), next: z.string() }).optional() }),
-    run: async ({ control, user, body }) => {
+    run: async ({ control, user, body, token }) => {
       if (body.name) await control.run("UPDATE users SET name = ? WHERE id = ?", String(body.name), user!.id);
       if (body.locale) await control.run("UPDATE users SET locale = ? WHERE id = ?", String(body.locale), user!.id);
       const password = body.password as { current: string; next: string } | undefined;
-      if (password) await changePassword(control, user!.id, password.current, password.next);
+      if (password) await changePassword(control, user!.id, password.current, password.next, token);
       const fresh = (await control.first<UserRow>("SELECT * FROM users WHERE id = ?", user!.id))!;
       return { user: publicUser(fresh) };
     },
@@ -237,6 +235,7 @@ export const accountOperations: AccountOperation[] = [
     auth: "user",
     body: z.object({ name: z.string().trim().min(1), language, demo: z.boolean().optional() }),
     run: async ({ control, user, body }) => {
+      assertNotDemo(user!.email);
       const tenant = await createCompany(getEnv(), control, user!, {
         name: String(body.name),
         slug: slugify(String(body.name)),
@@ -428,6 +427,7 @@ export const appOperations: Operation[] = [
     body: z.object({ status: z.enum(["done", "new"]) }),
     rawUnits: true,
     run: async (ctx, { params, body }) => {
+      assertCan(ctx, "files", "write");
       const { updateInboxItem } = await import("../agent/inbox");
       await updateInboxItem(ctx, Number(params.id), { status: (body as { status: "done" | "new" }).status });
       return { id: Number(params.id) };
@@ -439,16 +439,17 @@ export const appOperations: Operation[] = [
     path: "/app/records/{resource}",
     tag: "App",
     summary: "A page of records with reference labels and column totals",
-    description: "Accepts the same list parameters as `GET /{resource}` (q, sort, dir, limit, offset, filters); `shape=db` returns stored units.",
+    description: "Accepts the same list parameters as `GET /{resource}` (q, sort, dir, limit, offset, filters); `shape=db` returns stored units. `count=0` leaves out the count and totals (`total` is then -1), for the pages after the first.",
     query: listQuery,
     rawUnits: true,
     run: async (ctx, { params, query }) => {
       const res = readable(ctx, params.resource);
       const { shape, ...rest } = query as Record<string, string>;
-      const listParams = listParamsFrom(rest);
-      const page = await listRecords(ctx, res, listParams);
+      const { count, ...filters } = rest;
+      const listParams = listParamsFrom(filters);
+      const page = await listRecords(ctx, res, listParams, { count: count !== "0" });
       const money = res.fields.filter((f) => f.list && f.type === "money").map((f) => f.name);
-      const totals = money.length ? await sumColumns(ctx, res, listParams, money) : {};
+      const totals = money.length && count !== "0" ? await sumColumns(ctx, res, listParams, money) : {};
       return {
         // `shape=db` keeps stored units (Rappen, 0/1) for the web's cell renderers.
         rows: shape === "db" ? page.rows : page.rows.map((r) => toApi(res, r)),
@@ -776,17 +777,19 @@ export const appOperations: Operation[] = [
     method: "POST",
     path: "/app/team",
     tag: "App",
-    summary: "Invite someone (or add an existing user) with a role",
+    summary: "Invite someone with a role",
     body: z.object({ email: z.string(), role: z.string() }),
     rawUnits: true,
     run: async (ctx, { body, request }) => {
       const b = body as { email: string; role: string };
       const t = tFor(localeOf(request));
-      const r = await inviteToCompany(ctx, b.email, b.role);
       const origin = getEnv().APP_URL ?? new URL(request.url).origin;
-      return r.added
-        ? { added: true, message: t("{email} was added to the company.", { email: b.email }) }
-        : { added: false, link: `${origin}/signup?invite=${r.token}`, message: t("Invitation created. Share the link with your colleague.") };
+      const r = await inviteToCompany(ctx, b.email, b.role, origin);
+      return {
+        added: false,
+        link: `${origin}/signup?invite=${r.token}`,
+        message: r.sent ? t("Invitation sent to {email}.", { email: b.email }) : t("Invitation created. Share the link with your colleague."),
+      };
     },
   },
   {

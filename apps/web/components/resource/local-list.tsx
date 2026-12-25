@@ -2,7 +2,7 @@
 
 import { and, eq, gt, gte, ilike, inArray, isNull, lt, lte, not, or, useLiveQuery } from "@tanstack/react-db";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, ArrowUpDown, Download, Filter, Plus, Search, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, CloudOff, Download, Filter, Plus, RefreshCw, Search, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -17,11 +17,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useT } from "@batzio/i18n/react";
-import { daysBetween, formatAmount, today } from "@batzio/core/format";
+import { daysBetween, formatDate, today } from "@batzio/core/format";
 import type { FieldDef, Row } from "@batzio/server/resources/types";
 import { fetchRecords, MAX_LOCAL_ROWS, recordsCollection, recordsKey, type Labels, type LocalRow } from "@/lib/local/store";
 import { cn } from "@/lib/utils";
 import { CellValue, isNumericField } from "./cell";
+import { cardColumns, columnClasses, formatSums, sumByCurrency } from "./columns";
 
 const ALL = "__all";
 const STEP = 100;
@@ -107,7 +108,6 @@ export function LocalResourceList(props: LocalListProps) {
   const [sort, setSort] = useState(props.params.sort ?? defaultSort.field);
   const [dir, setDir] = useState<"asc" | "desc">((props.params.dir as "asc" | "desc") ?? (props.params.sort ? "asc" : defaultSort.dir));
   const [limit, setLimit] = useState(STEP);
-  const [cursor, setCursor] = useState(-1);
   const search = useRef<HTMLInputElement>(null);
   const base = `/${tenant}/${resource}`;
 
@@ -127,7 +127,6 @@ export function LocalResourceList(props: LocalListProps) {
     }
     const next = `${base}${p.size ? `?${p}` : ""}`;
     if (next !== `${location.pathname}${location.search}`) window.history.replaceState(window.history.state, "", next);
-    setCursor(-1);
     setLimit(STEP);
   }, [filters, q, sort, dir, base, defaultSort.field, defaultSort.dir]);
 
@@ -172,16 +171,21 @@ export function LocalResourceList(props: LocalListProps) {
   const rows: Row[] = ready ? (live.data as LocalRow[]) : (initial?.rows ?? []);
   const labels: Labels = ready ? snapshot.data!.labels : (initial?.labels ?? {});
   const total = ready ? rows.length : (initial?.total ?? 0);
-  const loading = !ready && !initial;
+  const failed = !ready && !initial && snapshot.isError;
+  const loading = !ready && !initial && !failed;
   const truncated = ready && !snapshot.data!.complete;
 
   const money = columns.filter((c) => c.type === "money").map((c) => c.name);
-  const totals = useMemo(() => {
-    if (!money.length || !rows.length) return null;
-    const sums: Record<string, number> = {};
-    for (const m of money) sums[m] = rows.reduce((s, r) => s + (Number(r[m]) || 0), 0);
-    return sums;
-  }, [rows, money.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Before the local copy is here, only the first page is known: no total rather than a wrong one.
+  // Drafts and cancelled records are not money yet or no longer: next to real ones they don't count.
+  const counted = useMemo(() => {
+    const real = statusField ? rows.filter((r) => !["draft", "cancelled"].includes(String(r[statusField.name]))) : rows;
+    return real.length ? real : rows;
+  }, [rows, statusField]);
+  const totals = useMemo(() => (money.length && rows.length && ready && !truncated ? sumByCurrency(counted, money) : null), [counted, rows, ready, truncated, money.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
+  const totalLabel = counted.length === rows.length ? t("Total") : t("Total without drafts and cancelled");
+  const visibility = useMemo(() => columnClasses(columns, statusField?.name), [columns, statusField?.name]);
+  const card = useMemo(() => cardColumns(columns, statusField?.name), [columns, statusField?.name]);
 
   const shown = rows.slice(0, limit);
   const now = today();
@@ -193,31 +197,67 @@ export function LocalResourceList(props: LocalListProps) {
       else next[name] = value;
       return next;
     });
+  const clearFilters = () => {
+    setFilters({});
+    setQ("");
+  };
+  const lateDays = (row: Row) => {
+    const due = row.due_date as string | null;
+    return statusField && lateStatuses?.includes(String(row[statusField.name])) && due && due < now ? daysBetween(due, now) : 0;
+  };
 
-  // Superhuman-style keys: j/k (or ↓/↑) move, Enter opens, / searches, c creates.
+  // Filters a link brought along that have no control on this page (a period, an account, …).
+  const offPage = clauses.filter(({ field }) => field.name !== statusField?.name && !filterFields.some((f) => f.name === field.name));
+  const clauseText = ({ field, op, raw }: Clause) => {
+    const show = (v: string) =>
+      field.type === "date" || field.type === "datetime"
+        ? formatDate(v)
+        : field.type === "boolean"
+          ? t(v === "true" || v === "1" ? "Yes" : "No")
+          : (field.options?.find((o) => o.value === v)?.label ?? labels[field.name]?.[v] ?? v);
+    if (op === "null") return `${field.label}: ${t(raw === "false" || raw === "0" ? "Yes" : "No")}`;
+    const sign = { gte: "≥", lte: "≤", gt: ">", lt: "<", ne: "≠" }[op];
+    return `${field.label}${sign ? ` ${sign}` : ":"} ${raw.split(op === "in" ? "," : "\u0000").map(show).join(", ")}`;
+  };
+  const clauseKey = ({ field, op }: Clause) => (op === "eq" ? field.name : `${field.name}_${op}`);
+
+  const exportHref = useMemo(() => {
+    const p = new URLSearchParams({ format: "xlsx", tenant });
+    for (const [k, v] of Object.entries(filters)) if (v) p.set(k, v);
+    if (q.trim()) p.set("q", q.trim());
+    p.set("sort", sort);
+    p.set("dir", dir);
+    return `/api/v1/${resource}?${p}`;
+  }, [filters, q, sort, dir, resource, tenant]);
+
+  // Superhuman-style keys: j/k (or ↓/↑) move, Enter opens, / searches, c creates. Moving puts the
+  // focus on the row's link, so Enter is the browser's own and never competes with a focused button.
   useEffect(() => {
+    const links = () => [...document.querySelectorAll<HTMLAnchorElement>("a[data-row-link]")].filter((a) => a.offsetParent !== null);
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       const target = e.target as HTMLElement;
-      const typing = target.closest("input, textarea, select, [contenteditable=true], [role=dialog]");
-      if (e.key === "/" && !typing) {
+      if (e.key === "Escape" && target === search.current) return search.current?.blur();
+      if (e.metaKey || e.ctrlKey || e.altKey || target.closest("input, textarea, select, [contenteditable=true], [role=dialog], [role=menu], [role=listbox], [popover]")) return;
+      const onRow = target.closest("a[data-row-link]");
+      const arrow = e.key === "ArrowDown" || e.key === "ArrowUp";
+      // Arrows belong to whatever has the focus, unless that is a row or nothing at all.
+      if (arrow && !onRow && target !== document.body) return;
+      if (e.key === "/") {
         e.preventDefault();
         search.current?.focus();
-        return;
-      }
-      if (e.key === "Escape" && target === search.current) {
-        search.current?.blur();
-        return;
-      }
-      if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === "j" || e.key === "ArrowDown") {
+      } else if (e.key === "j" || e.key === "k" || arrow) {
+        const all = links();
+        if (!all.length) return;
         e.preventDefault();
-        setCursor((c) => Math.min(c + 1, shown.length - 1));
-      } else if (e.key === "k" || e.key === "ArrowUp") {
+        const at = onRow ? all.indexOf(onRow as HTMLAnchorElement) : -1;
+        const next = all[Math.min(Math.max(at + (e.key === "j" || e.key === "ArrowDown" ? 1 : -1), 0), all.length - 1)];
+        next.focus({ preventScroll: true });
+        next.closest("[data-row]")?.scrollIntoView({ block: "nearest" });
+        prefetchPage(router, next.pathname);
+      } else if (e.key === "o" && onRow) {
         e.preventDefault();
-        setCursor((c) => Math.max(c - 1, 0));
-      } else if ((e.key === "Enter" || e.key === "o") && cursor >= 0 && shown[cursor]) {
-        e.preventDefault();
-        router.push(`${base}/${shown[cursor].id}`);
+        router.push((onRow as HTMLAnchorElement).pathname);
       } else if (e.key === "c" && canCreate) {
         e.preventDefault();
         router.push(`${base}/new`);
@@ -225,15 +265,7 @@ export function LocalResourceList(props: LocalListProps) {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [shown, cursor, base, router, canCreate]);
-
-  // Prefetch the row under the keyboard cursor, then keep it in view.
-  useEffect(() => {
-    const row = shown[cursor];
-    if (!row) return;
-    prefetchPage(router, `${base}/${row.id}`);
-    document.querySelector(`[data-row="${row.id}"]`)?.scrollIntoView({ block: "nearest" });
-  }, [cursor]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [base, router, canCreate]);
 
   // Render more rows as the end of the table comes into view.
   const sentinel = useRef<HTMLDivElement>(null);
@@ -250,13 +282,14 @@ export function LocalResourceList(props: LocalListProps) {
   return (
     <div className="space-y-4">
       {statusField?.options && (
-        <div className="-mt-1 flex gap-1 overflow-x-auto border-b">
+        <div className="no-scrollbar -mt-1 flex gap-1 overflow-x-auto border-b" role="group" aria-label={statusField.label}>
           {[{ value: null as string | null, label: t("All") }, ...statusField.options].map((o) => {
             const active = status === o.value;
             return (
               <button
                 key={o.value ?? "all"}
                 type="button"
+                aria-pressed={active}
                 onClick={() => setFilter(statusField.name, o.value)}
                 className={cn(
                   "border-b-2 px-3 pb-2.5 text-sm whitespace-nowrap transition-colors",
@@ -273,15 +306,15 @@ export function LocalResourceList(props: LocalListProps) {
       <div className="flex flex-wrap items-center gap-2">
         <InputGroup className="w-full sm:w-72">
           <InputGroupAddon>{snapshot.isFetching && !ready ? <Spinner /> : <Search />}</InputGroupAddon>
-          <InputGroupInput ref={search} placeholder={t("Search…")} value={q} onChange={(e) => setQ(e.target.value)} />
+          <InputGroupInput ref={search} type="search" aria-label={t("Search…")} placeholder={t("Search…")} value={q} onChange={(e) => setQ(e.target.value)} />
           {q ? (
             <InputGroupAddon align="inline-end">
-              <button type="button" onClick={() => setQ("")} aria-label={t("Clear search")}>
+              <button type="button" onClick={() => setQ("")} aria-label={t("Clear search")} className="hover:text-foreground -m-1.5 p-1.5">
                 <X className="size-4" />
               </button>
             </InputGroupAddon>
           ) : (
-            <InputGroupAddon align="inline-end">
+            <InputGroupAddon align="inline-end" className="hidden sm:flex">
               <kbd className="text-muted-foreground rounded border px-1.5 text-[10px]">/</kbd>
             </InputGroupAddon>
           )}
@@ -309,19 +342,98 @@ export function LocalResourceList(props: LocalListProps) {
             </SelectContent>
           </Select>
         ))}
+        {offPage.map((c) => (
+          <button
+            key={clauseKey(c)}
+            type="button"
+            onClick={() => setFilter(clauseKey(c), null)}
+            title={t("Remove filter")}
+            className="bg-primary/10 text-primary hover:bg-primary/15 inline-flex h-8 max-w-full items-center gap-1.5 rounded-full px-3 text-sm"
+          >
+            <span className="truncate">{clauseText(c)}</span>
+            <X className="size-3.5 shrink-0" aria-label={t("Remove filter")} />
+          </button>
+        ))}
+        {(q || clauses.length > 0) && (
+          <Button variant="ghost" size="sm" onClick={clearFilters}>
+            {t("Clear filters")}
+          </Button>
+        )}
         <div className="ml-auto flex items-center gap-2">
           {softDelete && (
             <Button variant="ghost" size="sm" render={<Link href={`${base}?archived=include`} />}>
               {t("Show archived")}
             </Button>
           )}
-          <Button variant="outline" size="sm" render={<a href={`/api/v1/${resource}?format=xlsx&tenant=${tenant}`} />}>
+          <Button variant="outline" size="sm" render={<a href={exportHref} />}>
             <Download /> {t("Export to Excel")}
           </Button>
         </div>
       </div>
 
-      <div className="neu-card overflow-hidden">
+      {failed && (
+        <div className="neu-card flex flex-col items-center gap-3 px-6 py-12 text-center">
+          <CloudOff className="text-muted-foreground size-8" />
+          <div>
+            <p className="font-display text-base font-semibold">{t("This list could not be loaded.")}</p>
+            <p className="text-muted-foreground text-sm">{t("Check your connection, then try again.")}</p>
+          </div>
+          <Button variant="outline" size="sm" disabled={snapshot.isFetching} onClick={() => void snapshot.refetch()}>
+            {snapshot.isFetching ? <Spinner /> : <RefreshCw />} {t("Try again")}
+          </Button>
+        </div>
+      )}
+
+      {/* Phones: one card per row, so the amount is never off to the side. */}
+      {!failed && shown.length > 0 && (
+        <ul className="neu-card divide-y overflow-hidden sm:hidden">
+          {shown.map((row) => {
+            const late = lateDays(row);
+            return (
+              <li key={String(row.id)} data-row={String(row.id)} className="has-focus-visible:bg-accent/70 active:bg-accent/70 relative flex items-start justify-between gap-3 px-4 py-3">
+                <div className="min-w-0 space-y-1">
+                  <Link href={`${base}/${row.id}`} data-row-link className="block truncate font-medium outline-none after:absolute after:inset-0">
+                    <CellValue field={card.headline} value={row[card.headline.name]} labels={labels} />
+                  </Link>
+                  <div className="text-muted-foreground flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                    {card.details
+                      .filter((c) => row[c.name] !== null && row[c.name] !== "" && row[c.name] !== undefined)
+                      .map((c) => (
+                        <span key={c.name} className="max-w-48 truncate">
+                          <CellValue field={c} value={row[c.name]} labels={labels} />
+                        </span>
+                      ))}
+                  </div>
+                </div>
+                <div className="flex shrink-0 flex-col items-end gap-1">
+                  {card.amount && (
+                    <span className="font-medium">
+                      {card.amount.type === "money" && row.currency_code && row.currency_code !== "CHF" ? <span className="text-muted-foreground text-xs">{String(row.currency_code)} </span> : null}
+                      <CellValue field={card.amount} value={row[card.amount.name]} labels={labels} />
+                    </span>
+                  )}
+                  {statusField && <CellValue field={statusField} value={row[statusField.name]} labels={labels} />}
+                  {late ? <span className="text-destructive text-xs font-medium">{t("late {n}d", { n: late })}</span> : null}
+                </div>
+              </li>
+            );
+          })}
+          {totals && card.amount && totals[card.amount.name] && (
+            <li className="bg-muted/40 flex items-baseline justify-between gap-3 px-4 py-3 text-sm font-semibold">
+              <span>{totalLabel}</span>
+              <span className="num text-right">
+                {formatSums(totals[card.amount.name]).map((line) => (
+                  <span key={line} className="block">
+                    {line}
+                  </span>
+                ))}
+              </span>
+            </li>
+          )}
+        </ul>
+      )}
+
+      <div className={cn("neu-card @container overflow-hidden", failed && "hidden", shown.length > 0 && "max-sm:hidden")}>
         <Table>
           <TableHeader className="bg-muted/50">
             <TableRow className="hover:bg-transparent">
@@ -329,7 +441,11 @@ export function LocalResourceList(props: LocalListProps) {
                 const numeric = isNumericField(c);
                 const active = sort === c.name;
                 return (
-                  <TableHead key={c.name} className={cn("h-10 text-xs font-semibold tracking-wide text-muted-foreground uppercase", numeric && "text-right")}>
+                  <TableHead
+                    key={c.name}
+                    aria-sort={active ? (dir === "asc" ? "ascending" : "descending") : undefined}
+                    className={cn("h-10 text-xs font-semibold tracking-wide text-muted-foreground uppercase", numeric && "text-right", visibility[c.name])}
+                  >
                     <span className={cn("inline-flex items-center gap-1", numeric && "flex-row-reverse")}>
                       <button
                         type="button"
@@ -357,7 +473,7 @@ export function LocalResourceList(props: LocalListProps) {
               Array.from({ length: 8 }, (_, i) => (
                 <TableRow key={i} className="hover:bg-transparent">
                   {columns.map((c) => (
-                    <TableCell key={c.name} className="py-3">
+                    <TableCell key={c.name} className={cn("py-3", visibility[c.name])}>
                       <div className="bg-muted h-3.5 w-3/4 animate-pulse rounded" />
                     </TableCell>
                   ))}
@@ -367,7 +483,12 @@ export function LocalResourceList(props: LocalListProps) {
               <TableRow className="hover:bg-transparent">
                 <TableCell colSpan={columns.length} className="h-40 text-center text-muted-foreground">
                   {q || clauses.length ? (
-                    t("Nothing found")
+                    <div className="flex flex-col items-center gap-3 py-6">
+                      <p>{t("Nothing found")}</p>
+                      <Button variant="outline" size="sm" onClick={clearFilters}>
+                        <X /> {t("Clear filters")}
+                      </Button>
+                    </div>
                   ) : (
                     <div className="flex flex-col items-center gap-3 py-6">
                       <Batzi mood={(empty?.mood as "sleepy") ?? "sleepy"} className="size-16" />
@@ -385,25 +506,28 @@ export function LocalResourceList(props: LocalListProps) {
                 </TableCell>
               </TableRow>
             ) : (
-              shown.map((row, index) => {
+              shown.map((row) => {
                 const href = `${base}/${row.id}`;
-                const due = row.due_date as string | null;
-                const late = statusField && lateStatuses?.includes(String(row[statusField.name])) && due && due < now ? daysBetween(due, now) : 0;
+                const late = lateDays(row);
                 return (
                   <TableRow
                     key={String(row.id)}
                     data-row={String(row.id)}
-                    className={cn("relative cursor-pointer", index === cursor && "bg-accent/70 outline outline-2 -outline-offset-2 outline-primary/40")}
-                    onMouseEnter={() => setCursor(index)}
+                    className="has-[[data-row-link]:focus-visible]:bg-accent/70 has-[[data-row-link]:focus-visible]:outline-primary/50 relative scroll-my-16 cursor-pointer has-[[data-row-link]:focus-visible]:outline-2 has-[[data-row-link]:focus-visible]:-outline-offset-2"
                   >
                     {columns.map((c, i) => (
-                      <TableCell key={c.name} className={cn("py-2.5", isNumericField(c) && "text-right", "max-w-80 truncate")}>
+                      <TableCell key={c.name} className={cn("py-2.5", isNumericField(c) && "text-right", "max-w-72 truncate", visibility[c.name])}>
                         {i === 0 ? (
-                          <Link href={href} className="after:absolute after:inset-0">
+                          <Link href={href} data-row-link className="outline-none after:absolute after:inset-0">
                             <CellValue field={c} value={row[c.name]} labels={labels} />
                           </Link>
                         ) : (
-                          <CellValue field={c} value={row[c.name]} labels={labels} tenant={tenant} />
+                          <>
+                            {c.type === "money" && row.currency_code && row.currency_code !== "CHF" && row[c.name] !== null ? (
+                              <span className="text-muted-foreground text-xs">{String(row.currency_code)} </span>
+                            ) : null}
+                            <CellValue field={c} value={row[c.name]} labels={labels} tenant={tenant} />
+                          </>
                         )}
                         {late && c.name === statusField?.name ? (
                           <Badge variant="outline" className="border-destructive/25 bg-destructive/10 text-destructive ml-1.5 font-medium">
@@ -421,8 +545,15 @@ export function LocalResourceList(props: LocalListProps) {
             <TableFooter className="bg-muted/40">
               <TableRow className="hover:bg-transparent">
                 {columns.map((c, i) => (
-                  <TableCell key={c.name} className={cn("py-2.5 font-semibold", isNumericField(c) && "text-right num")}>
-                    {i === 0 ? t("Total") : c.name in totals ? formatAmount(totals[c.name]) : ""}
+                  <TableCell key={c.name} className={cn("py-2.5 align-top font-semibold", i === 0 && "max-w-0 overflow-visible whitespace-nowrap", isNumericField(c) && "text-right num", visibility[c.name])}>
+                    {i === 0
+                      ? totalLabel
+                      : totals[c.name] &&
+                        formatSums(totals[c.name]).map((line) => (
+                          <span key={line} className="block">
+                            {line}
+                          </span>
+                        ))}
                   </TableCell>
                 ))}
               </TableRow>
@@ -432,9 +563,10 @@ export function LocalResourceList(props: LocalListProps) {
       </div>
       <div ref={sentinel} />
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-        <span>
+        <span aria-live="polite">
           {t(total === 1 ? "{n} record" : "{n} records", { n: total })}
           {truncated && ` · ${t("the latest {n} are on this device", { n: MAX_LOCAL_ROWS })}`}
+          {ready && snapshot.isError && ` · ${t("not up to date: no connection")}`}
         </span>
         <span className="hidden gap-3 sm:flex">
           <span><kbd className="rounded border px-1">j</kbd> <kbd className="rounded border px-1">k</kbd> {t("move")}</span>

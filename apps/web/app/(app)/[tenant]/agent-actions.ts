@@ -4,8 +4,7 @@ import { revalidatePath } from "next/cache";
 import { listInbox, updateInboxItem, type InboxItem } from "@batzio/server/agent/inbox";
 import { planQuick, runQuick, type QuickOutcome, type QuickPlan } from "@batzio/server/agent/quick";
 import { listThreads, loadThread, threadBelongsTo, toUiTurns, type UiTurn } from "@batzio/server/agent/threads";
-import { getT } from "@/lib/i18n/server";
-import { errorText, toAppError } from "@batzio/server/errors";
+import { failed } from "@/lib/server/action";
 import { tenantCtx } from "@/lib/server/session";
 
 /** Live preview of a quick sentence (“invoice Muster AG 3h consulting at 180”). */
@@ -22,7 +21,7 @@ export async function runQuickAction(tenant: string, text: string, actionId: str
     revalidatePath(`/${tenant}`, "layout");
     return { ok: true, outcome };
   } catch (error) {
-    return { ok: false, error: errorText(toAppError(error), await getT()) };
+    return failed(error);
   }
 }
 

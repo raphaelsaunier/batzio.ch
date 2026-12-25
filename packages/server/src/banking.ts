@@ -3,12 +3,13 @@ import { today } from "@batzio/core/format";
 import { toCents } from "@batzio/core/money";
 import { getResource } from "./resources/registry";
 import { isQrIban, normalizeIban } from "@batzio/core/swiss/iban";
-import { createScorReference, isValidQrReference, isValidScorReference } from "@batzio/core/swiss/references";
+import { createScorReference, isValidQrReference } from "@batzio/core/swiss/references";
+import { looseDate, looseNumber, parseCsv as readCsv } from "./agent/tables";
 import { accountIdByNumber, exchangeRateFor, postEntry } from "./accounting";
 import { audit } from "./audit";
 import { sha256Hex } from "./auth/crypto";
 import { getRecord, patchColumns } from "./crud";
-import type { Ctx } from "./ctx";
+import { assertCan, type Ctx } from "./ctx";
 import { AppError } from "./errors";
 import { markOutgoingPaid } from "./purchases";
 import { recordPayment } from "./sales";
@@ -24,7 +25,10 @@ export interface ParsedTransaction {
   counterpartyIban: string | null;
   reference: string | null;
   remittance: string | null;
+  /** Identifies the line, so that importing it again changes nothing. */
   externalId: string;
+  /** How earlier versions identified it; recognised together with date and amount. */
+  legacyId?: string;
 }
 
 export interface ParsedStatement {
@@ -49,6 +53,16 @@ const dateOf = (v: unknown): string | null => {
   const raw = text(o?.Dt) ?? text(o?.DtTm);
   return raw ? raw.slice(0, 10) : null;
 };
+
+/** Two different lines with the same id in one file are two payments, not a repetition. */
+function numberRepeats(transactions: ParsedTransaction[]): void {
+  const seen = new Map<string, number>();
+  for (const tx of transactions) {
+    const n = seen.get(tx.externalId) ?? 0;
+    seen.set(tx.externalId, n + 1);
+    if (n) tx.externalId = `${tx.externalId}#${n + 1}`;
+  }
+}
 
 /** Parses ISO 20022 camt.053 (statement) and camt.054 (notification) files. */
 export async function parseCamt(xml: string): Promise<ParsedStatement[]> {
@@ -97,9 +111,12 @@ export async function parseCamt(xml: string): Promise<ParsedStatement[]> {
         const t = tx as Record<string, any> | null;
         const txCdtDbt = text(t?.CdtDbtInd);
         const sign = txCdtDbt ? (txCdtDbt === "DBIT" ? -1 : 1) : entrySign;
-        const txAmount = t?.Amt ?? t?.AmtDtls?.TxAmt?.Amt;
-        const currency = String(txAmount?.["@Ccy"] ?? entry?.Amt?.["@Ccy"] ?? "CHF");
-        const amount = sign * toCents(text(txAmount ?? entry?.Amt) ?? 0);
+        // What moved on the account counts: a detail in another currency is what the payer sent.
+        const entryCurrency = entry?.Amt?.["@Ccy"];
+        const inAccountCurrency = (a: any) => (a !== undefined && (!entryCurrency || !a?.["@Ccy"] || a["@Ccy"] === entryCurrency) ? a : undefined);
+        const txAmount = items.length === 1 ? entry?.Amt : (inAccountCurrency(t?.Amt) ?? inAccountCurrency(t?.AmtDtls?.TxAmt?.Amt) ?? t?.Amt ?? t?.AmtDtls?.TxAmt?.Amt);
+        const currency = String(txAmount?.["@Ccy"] ?? entryCurrency ?? "CHF");
+        const amount = (items.length === 1 ? entrySign : sign) * toCents(text(txAmount ?? entry?.Amt) ?? 0);
         const parties = t?.RltdPties ?? {};
         const party = sign > 0 ? (parties.Dbtr ?? parties.UltmtDbtr) : (parties.Cdtr ?? parties.UltmtCdtr);
         const partyAcct = sign > 0 ? parties.DbtrAcct : parties.CdtrAcct;
@@ -107,9 +124,12 @@ export async function parseCamt(xml: string): Promise<ParsedStatement[]> {
         const reference = text(strd?.CdtrRefInf?.Ref);
         const normalizedRef = reference ? reference.replace(/\s+/g, "").toUpperCase() : null;
         const ustrd = asArray(t?.RmtInf?.Ustrd).map(text).filter(Boolean).join(" ") || text(entry?.AddtlNtryInf);
+        // The payer chooses the end-to-end id, and a standing order repeats it every month.
+        const bankRef = cleanRef(text(t?.Refs?.AcctSvcrRef));
+        const payerRef = cleanRef(text(t?.Refs?.EndToEndId));
         const externalId =
-          cleanRef(text(t?.Refs?.AcctSvcrRef)) ??
-          cleanRef(text(t?.Refs?.EndToEndId)) ??
+          bankRef ??
+          (payerRef ? `${payerRef}|${bookingDate}|${amount}` : null) ??
           (entryRef ? `${entryRef}-${ti}` : await sha256Hex(`${bookingDate}|${currency}|${amount}|${ei}|${ti}|${normalizedRef ?? ""}|${ustrd ?? ""}`));
         transactions.push({
           bookingDate,
@@ -121,9 +141,28 @@ export async function parseCamt(xml: string): Promise<ParsedStatement[]> {
           reference: normalizedRef,
           remittance: ustrd ?? null,
           externalId,
+          ...(!bankRef && payerRef ? { legacyId: payerRef } : {}),
+        });
+      }
+      // The details of a collective entry can leave out charges; the account moved by the entry's amount.
+      const booked = entrySign * toCents(text(entry?.Amt) ?? 0);
+      const listed = transactions.slice(transactions.length - items.length);
+      const rest = booked - listed.reduce((sum, x) => sum + x.amount, 0);
+      if (items.length > 1 && rest !== 0 && listed.every((x) => x.currency === (entry?.Amt?.["@Ccy"] ?? x.currency))) {
+        transactions.push({
+          bookingDate,
+          valueDate,
+          amount: rest,
+          currency: listed[0].currency,
+          counterparty: null,
+          counterpartyIban: null,
+          reference: null,
+          remittance: text(entry?.AddtlNtryInf) ?? "Charges / difference of a collective entry",
+          externalId: `${entryRef ?? (await sha256Hex(`${bookingDate}|${booked}|${ei}`))}-rest`,
         });
       }
     }
+    numberRepeats(transactions);
     out.push({ iban: iban ? normalizeIban(iban) : null, openingBalance, closingBalance, transactions });
   }
   return out;
@@ -131,31 +170,29 @@ export async function parseCamt(xml: string): Promise<ParsedStatement[]> {
 
 /** Parses a simple CSV export: date;amount;description[;reference] (ISO or dd.mm.yyyy dates). */
 export async function parseCsv(csv: string): Promise<ParsedStatement[]> {
-  const lines = csv.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const table = readCsv(csv);
   const transactions: ParsedTransaction[] = [];
-  for (const [i, line] of lines.entries()) {
-    const sep = line.includes(";") ? ";" : ",";
-    const cols = line.split(sep).map((c) => c.replace(/^"|"$/g, "").trim());
-    const [rawDate, rawAmount, description, reference] = cols;
-    const date = /^\d{2}\.\d{2}\.\d{4}$/.test(rawDate)
-      ? `${rawDate.slice(6)}-${rawDate.slice(3, 5)}-${rawDate.slice(0, 2)}`
-      : /^\d{4}-\d{2}-\d{2}/.test(rawDate)
-        ? rawDate.slice(0, 10)
-        : null;
-    if (!date || rawAmount === undefined || Number.isNaN(Number(rawAmount.replace(/['’]/g, "")))) continue; // header or junk
-    const amount = toCents(rawAmount.replace(/['’]/g, ""));
+  for (const [i, cols] of [table.headers, ...table.rows].entries()) {
+    const date = looseDate(cols[0]);
+    const value = looseNumber(cols[1]);
+    if (!date || value === null) continue; // header or junk
+    const [, , description, reference] = cols.map((c) => (c === null || c === undefined ? null : String(c)));
+    const line = cols.map((c) => c ?? "").join(";");
     transactions.push({
       bookingDate: date,
       valueDate: null,
-      amount,
+      amount: toCents(value),
       currency: "CHF",
       counterparty: null,
       counterpartyIban: null,
       reference: reference?.replace(/\s+/g, "") || null,
       remittance: description || null,
-      externalId: await sha256Hex(`${i}|${line}`),
+      // Without the position in the file, overlapping exports recognise each other's lines.
+      externalId: await sha256Hex(line),
+      legacyId: await sha256Hex(`${i}|${line}`),
     });
   }
+  numberRepeats(transactions);
   return [{ iban: null, transactions }];
 }
 
@@ -176,53 +213,81 @@ export interface ImportResult {
   booked: number;
 }
 
+/** Which account a statement belongs to. The IBAN in the file decides; a choice only fills in where there is none. */
+function accountOf(stmt: ParsedStatement, banks: BankAccountRow[], chosen?: number | null): BankAccountRow {
+  if (!banks.length) throw new AppError("validation", "Create a bank account before importing statements.");
+  if (stmt.iban) {
+    const own = banks.find((b) => normalizeIban(b.iban) === stmt.iban || normalizeIban(b.qr_iban) === stmt.iban);
+    if (own) return own;
+    const blank = banks.find((b) => b.id === chosen && !b.iban);
+    if (blank) return blank;
+    throw new AppError("validation", "This statement is for {iban}, which is none of your bank accounts. Add the account first.", undefined, { iban: stmt.iban });
+  }
+  const picked = banks.find((b) => b.id === chosen) ?? (banks.length === 1 ? banks[0] : undefined);
+  if (!picked) throw new AppError("validation", "Choose the bank account this file belongs to.", { bank_account_id: "Required" });
+  return picked;
+}
+
 /** Imports parsed statements, de-duplicates by bank reference and auto-matches. */
 export async function importStatements(
   ctx: Ctx,
   statements: ParsedStatement[],
   options: { bankAccountId?: number | null; autoBook?: boolean } = {},
 ): Promise<ImportResult> {
+  assertCan(ctx, "banking", "write");
   const banks = await ctx.db.all<BankAccountRow>("SELECT * FROM bank_accounts");
+  // Every statement finds its account before anything is written.
+  const planned = statements.map((stmt) => ({ stmt, bank: accountOf(stmt, banks, options.bankAccountId) }));
   const batch = `import-${Date.now()}`;
   const result: ImportResult = { imported: 0, duplicates: 0, suggested: 0, booked: 0 };
+  const added: number[] = [];
 
-  for (const stmt of statements) {
-    const bank =
-      (options.bankAccountId ? banks.find((b) => b.id === options.bankAccountId) : undefined) ??
-      banks.find((b) => stmt.iban && (normalizeIban(b.iban) === stmt.iban || normalizeIban(b.qr_iban) === stmt.iban)) ??
-      banks[0];
-    if (!bank) throw new AppError("validation", "Create a bank account before importing statements.");
-    for (const tx of stmt.transactions) {
-      const res = await ctx.db.run(
-        `INSERT OR IGNORE INTO bank_transactions (bank_account_id, booking_date, value_date, amount, currency_code, counterparty, counterparty_iban, reference, remittance, external_id, import_batch, created_by, updated_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        bank.id,
-        tx.bookingDate,
-        tx.valueDate,
-        tx.amount,
-        tx.currency,
-        tx.counterparty,
-        tx.counterpartyIban,
-        tx.reference,
-        tx.remittance,
-        tx.externalId,
-        batch,
-        ctx.actor.name,
-        ctx.actor.name,
+  for (const { stmt, bank } of planned) {
+    for (let i = 0; i < stmt.transactions.length; i += 100) {
+      const written = await ctx.db.batch(
+        stmt.transactions.slice(i, i + 100).map((tx) => ({
+          sql: `INSERT OR IGNORE INTO bank_transactions (bank_account_id, booking_date, value_date, amount, currency_code, counterparty, counterparty_iban, reference, remittance, external_id, import_batch, created_by, updated_by)
+                SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                WHERE NOT EXISTS (SELECT 1 FROM bank_transactions WHERE bank_account_id = ? AND external_id = ? AND booking_date = ? AND amount = ?)`,
+          params: [
+            bank.id,
+            tx.bookingDate,
+            tx.valueDate,
+            tx.amount,
+            tx.currency,
+            tx.counterparty,
+            tx.counterpartyIban,
+            tx.reference,
+            tx.remittance,
+            tx.externalId,
+            batch,
+            ctx.actor.name,
+            ctx.actor.name,
+            bank.id,
+            tx.legacyId ?? tx.externalId,
+            tx.bookingDate,
+            tx.amount,
+          ],
+        })),
       );
-      if (!res.changes) {
-        result.duplicates++;
-        continue;
+      for (const w of written) {
+        if (w.changes) added.push(w.lastRowId);
+        else result.duplicates++;
       }
-      result.imported++;
-      const match = await suggestMatch(ctx, res.lastRowId);
-      if (match) {
-        result.suggested++;
-        if (options.autoBook && match.exact) {
-          await bookTransaction(ctx, res.lastRowId, { type: match.type, id: match.id });
-          result.booked++;
-        }
-      }
+    }
+  }
+  result.imported = added.length;
+
+  // Lines waiting from earlier imports get another chance: their invoice may exist by now.
+  const waiting = await ctx.db.all<TxRow>("SELECT * FROM bank_transactions WHERE status = 'unmatched' ORDER BY booking_date, id");
+  const matches = await matchTransactions(ctx, waiting);
+  const isNew = new Set(added);
+  for (const [id, match] of matches) {
+    if (!isNew.has(id)) continue;
+    result.suggested++;
+    if (options.autoBook && match.exact) {
+      await bookTransaction(ctx, id, { type: match.type, id: match.id });
+      result.booked++;
     }
   }
   await audit(ctx, {
@@ -248,62 +313,89 @@ interface TxRow {
   match_id: number | null;
 }
 
-/** Finds the most likely counterpart for a transaction and stores it as suggestion. */
-export async function suggestMatch(ctx: Ctx, txId: number): Promise<{ type: "invoice" | "outgoing_payment"; id: number; exact: boolean } | null> {
-  const tx = await ctx.db.first<TxRow>("SELECT * FROM bank_transactions WHERE id = ?", txId);
-  if (!tx || tx.status === "booked") return null;
-  let match: { type: "invoice" | "outgoing_payment"; id: number; exact: boolean } | null = null;
+export interface Match {
+  type: "invoice" | "outgoing_payment";
+  id: number;
+  /** Certain enough to book without asking. */
+  exact: boolean;
+}
 
-  if (tx.amount > 0) {
-    if (tx.reference) {
-      const normRef = tx.reference.replace(/\s+/g, "").toUpperCase();
-      const inv = await ctx.db.first<{ id: number; amount_open: number; currency_code: string }>(
-        "SELECT id, amount_open, currency_code FROM documents WHERE kind = 'invoice' AND status IN ('open','partial') AND UPPER(REPLACE(qr_reference, ' ', '')) = ?",
-        normRef,
-      );
-      if (inv) {
-        match = { type: "invoice", id: inv.id, exact: inv.currency_code === tx.currency_code && inv.amount_open >= tx.amount };
-      } else if (isValidScorReference(normRef)) {
-        const openInvoices = await ctx.db.all<{ id: number; nr: string | null; amount_open: number; currency_code: string }>(
-          "SELECT id, nr, amount_open, currency_code FROM documents WHERE kind = 'invoice' AND status IN ('open','partial') AND nr IS NOT NULL",
-        );
-        const scorInv = openInvoices.find((o) => {
-          const body = (o.nr ?? "").replace(/[^A-Za-z0-9]/g, "").slice(-21);
-          return body && createScorReference(body) === normRef;
-        });
-        if (scorInv) {
-          match = { type: "invoice", id: scorInv.id, exact: scorInv.currency_code === tx.currency_code && scorInv.amount_open >= tx.amount };
-        }
+/** A document number as a word of its own: “INV-1” is not in “INV-12”. */
+const mentions = (haystack: string, nr: string) => new RegExp(`(^|[^A-Za-z0-9])${nr.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^A-Za-z0-9])`, "i").test(haystack);
+
+/**
+ * Finds the most likely counterpart of each transaction and stores it as a suggestion.
+ * What one line settles is no longer open for the next, so two equal payments never
+ * both claim the same invoice.
+ */
+export async function matchTransactions(ctx: Ctx, transactions: TxRow[]): Promise<Map<number, Match>> {
+  const matches = new Map<number, Match>();
+  const open = transactions.filter((tx) => tx.status !== "booked");
+  if (!open.length) return matches;
+  const [invoices, payments, claimed] = await Promise.all([
+    ctx.db.all<{ id: number; nr: string | null; amount_open: number; currency_code: string; qr_reference: string | null }>(
+      "SELECT id, nr, amount_open, currency_code, qr_reference FROM documents WHERE kind = 'invoice' AND status IN ('open','partial') ORDER BY date, id",
+    ),
+    ctx.db.all<{ id: number; iban: string | null; amount: number; bank_account_id: number; currency_code: string }>(
+      "SELECT id, iban, amount, bank_account_id, currency_code FROM outgoing_payments WHERE status IN ('open','exported') ORDER BY execution_date, id",
+    ),
+    ctx.db.all<{ id: number; match_type: string; match_id: number; amount: number }>("SELECT id, match_type, match_id, amount FROM bank_transactions WHERE status = 'suggested' AND match_id IS NOT NULL"),
+  ]);
+  const own = new Set(open.map((tx) => tx.id));
+  const taken = new Set<number>();
+  const byId = new Map(invoices.map((i) => [i.id, i]));
+  for (const c of claimed) {
+    if (own.has(c.id)) continue;
+    if (c.match_type === "outgoing_payment") taken.add(c.match_id);
+    const invoice = c.match_type === "invoice" ? byId.get(c.match_id) : undefined;
+    if (invoice) invoice.amount_open -= c.amount;
+  }
+  const byReference = new Map<string, (typeof invoices)[number]>();
+  for (const i of invoices) {
+    if (i.qr_reference) byReference.set(i.qr_reference.replace(/\s+/g, "").toUpperCase(), i);
+    const body = (i.nr ?? "").replace(/[^A-Za-z0-9]/g, "").slice(-21);
+    const scor = body ? createScorReference(body) : null;
+    if (scor && !byReference.has(scor)) byReference.set(scor, i);
+  }
+
+  for (const tx of open) {
+    let match: Match | null = null;
+    if (tx.amount > 0) {
+      const byRef = tx.reference ? byReference.get(tx.reference.replace(/\s+/g, "").toUpperCase()) : undefined;
+      if (byRef && byRef.amount_open > 0) {
+        match = { type: "invoice", id: byRef.id, exact: byRef.currency_code === tx.currency_code && byRef.amount_open >= tx.amount };
+      } else {
+        const candidates = invoices.filter((i) => i.amount_open === tx.amount && i.currency_code === tx.currency_code);
+        const search = `${tx.remittance ?? ""} ${tx.reference ?? ""}`;
+        const byNumber = candidates.find((c) => c.nr && mentions(search, c.nr));
+        const pick = byNumber ?? (candidates.length === 1 ? candidates[0] : undefined);
+        if (pick) match = { type: "invoice", id: pick.id, exact: !!byNumber };
+      }
+      if (match) byId.get(match.id)!.amount_open -= tx.amount;
+    } else if (tx.amount < 0) {
+      const candidates = payments.filter((p) => !taken.has(p.id) && p.amount === -tx.amount && p.bank_account_id === tx.bank_account_id && p.currency_code === tx.currency_code);
+      const byIban = candidates.find((c) => c.iban && tx.counterparty_iban && normalizeIban(c.iban) === normalizeIban(tx.counterparty_iban));
+      const pick = byIban ?? (candidates.length === 1 ? candidates[0] : undefined);
+      if (pick) {
+        match = { type: "outgoing_payment", id: pick.id, exact: !!byIban };
+        taken.add(pick.id);
       }
     }
-    if (!match) {
-      const search = `${tx.remittance ?? ""} ${tx.reference ?? ""}`;
-      const candidates = await ctx.db.all<{ id: number; nr: string | null; amount_open: number }>(
-        "SELECT id, nr, amount_open FROM documents WHERE kind = 'invoice' AND status IN ('open','partial') AND amount_open = ? AND currency_code = ?",
-        tx.amount,
-        tx.currency_code,
-      );
-      const byNumber = candidates.find((c) => c.nr && search.includes(c.nr));
-      const pick = byNumber ?? (candidates.length === 1 ? candidates[0] : undefined);
-      if (pick) match = { type: "invoice", id: pick.id, exact: !!byNumber };
-    }
-  } else {
-    const candidates = await ctx.db.all<{ id: number; iban: string | null }>(
-      "SELECT id, iban FROM outgoing_payments WHERE status IN ('open','exported') AND amount = ? AND bank_account_id = ? AND currency_code = ?",
-      -tx.amount,
-      tx.bank_account_id,
-      tx.currency_code,
-    );
-    const pick =
-      candidates.find((c) => c.iban && tx.counterparty_iban && normalizeIban(c.iban) === normalizeIban(tx.counterparty_iban)) ??
-      (candidates.length === 1 ? candidates[0] : undefined);
-    if (pick) match = { type: "outgoing_payment", id: pick.id, exact: !!tx.counterparty_iban };
+    if (match) matches.set(tx.id, match);
   }
 
-  if (match) {
-    await patchColumns(ctx, { table: "bank_transactions" }, tx.id, { status: "suggested", match_type: match.type, match_id: match.id });
-  }
-  return match;
+  const updates = [...matches].map(([id, m]) => ({
+    sql: "UPDATE bank_transactions SET status = 'suggested', match_type = ?, match_id = ?, updated_at = ?, updated_by = ? WHERE id = ? AND status != 'booked'",
+    params: [m.type, m.id, new Date().toISOString(), ctx.actor.name, id],
+  }));
+  for (let i = 0; i < updates.length; i += 100) await ctx.db.batch(updates.slice(i, i + 100));
+  return matches;
+}
+
+/** The same for a single transaction. */
+export async function suggestMatch(ctx: Ctx, txId: number): Promise<Match | null> {
+  const tx = await ctx.db.first<TxRow>("SELECT * FROM bank_transactions WHERE id = ?", txId);
+  return tx ? ((await matchTransactions(ctx, [tx])).get(txId) ?? null) : null;
 }
 
 export interface BookTarget {
@@ -466,6 +558,7 @@ const SEPA_COUNTRIES = new Set([
 interface PainPayment {
   id: number;
   bill_id: number | null;
+  payslip_id: number | null;
   execution_date: string;
   amount: number;
   currency_code: string;
@@ -476,7 +569,7 @@ interface PainPayment {
   contact_id: number | null;
 }
 
-const isSalaryPayment = (p: PainPayment) => p.bill_id === null && Boolean(p.message?.startsWith("Salary "));
+const isSalaryPayment = (p: PainPayment) => Boolean(p.payslip_id);
 
 /** Generates a Swiss Payment Standards pain.001.001.09 credit transfer file. */
 export async function exportPain001(ctx: Ctx, bankAccountId: number, paymentIds?: number[]): Promise<{ xml: string; count: number; filename: string }> {
@@ -484,9 +577,9 @@ export async function exportPain001(ctx: Ctx, bankAccountId: number, paymentIds?
   if (!bank?.iban) throw new AppError("validation", "The bank account needs an IBAN.");
   const company = await getSettings(ctx, "company");
   const rows = await ctx.db.all<PainPayment>(
-    `SELECT * FROM outgoing_payments WHERE status = 'open' AND bank_account_id = ?${paymentIds?.length ? ` AND id IN (${paymentIds.map(() => "?").join(",")})` : ""} ORDER BY execution_date, id`,
+    `SELECT * FROM outgoing_payments WHERE status = 'open' AND bank_account_id = ?${paymentIds?.length ? " AND id IN (SELECT value FROM json_each(?))" : ""} ORDER BY execution_date, id`,
     bankAccountId,
-    ...(paymentIds ?? []),
+    ...(paymentIds?.length ? [JSON.stringify(paymentIds)] : []),
   );
   const payments = rows.filter((p) => p.iban);
   if (!payments.length) throw new AppError("conflict", "There are no open payments with an IBAN for this bank account.");
@@ -498,11 +591,11 @@ export async function exportPain001(ctx: Ctx, bankAccountId: number, paymentIds?
   }
 
   const contacts = new Map<number, Record<string, string | null>>();
-  for (const p of payments) {
-    if (p.contact_id && !contacts.has(p.contact_id)) {
-      const c = await ctx.db.first<Record<string, string | null>>("SELECT * FROM contacts WHERE id = ?", p.contact_id);
-      if (c) contacts.set(p.contact_id, c);
-    }
+  for (const c of await ctx.db.all<Record<string, string | null> & { id: number }>(
+    "SELECT * FROM contacts WHERE id IN (SELECT value FROM json_each(?))",
+    JSON.stringify([...new Set(payments.map((p) => p.contact_id).filter(Boolean))]),
+  )) {
+    contacts.set(c.id, c);
   }
   const msgId = `BZ${Date.now()}`;
   const total = (list: PainPayment[]) => (list.reduce((s, p) => s + p.amount, 0) / 100).toFixed(2);
